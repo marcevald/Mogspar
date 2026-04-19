@@ -2,6 +2,18 @@ import { useState, useEffect, useMemo } from 'react'
 import { api } from '../api'
 import Spinner from './Spinner'
 
+function formatCompact(n) {
+  const abs = Math.abs(n)
+  if (abs >= 10000) return Math.round(n / 1000) + 'k'
+  if (abs >= 1000) return (n / 1000).toFixed(1) + 'k'
+  return String(n)
+}
+
+function formatSkill(n) {
+  const sign = n > 0 ? '+' : ''
+  return `${sign}${n.toFixed(1)}%`
+}
+
 export default function StatsView() {
   const [tab, setTab] = useState('leaderboard')
   const [variant, setVariant] = useState(null) // null = all variants
@@ -168,20 +180,31 @@ function LeaderboardList({ data }) {
                 {!e.is_registered && <span style={{ fontSize: 10, color: 'var(--text-secondary)', marginLeft: 6 }}>guest</span>}
               </div>
               <div className="txt-s">
-                {e.games_played} game{e.games_played !== 1 ? 's' : ''}
-                {e.games_won > 0 && ` · ${e.games_won} won`}
+                Total {formatCompact(e.total_score)}
+                {` · ${e.games_played} game${e.games_played !== 1 ? 's' : ''}`}
                 {e.avg_score_per_round >= 0 && ` · ${e.avg_score_per_round.toFixed(1)}/round`}
+                {e.win_rate >= 0 && ` · ${Math.round(e.win_rate * 100)}% win`}
                 {e.bid_accuracy >= 0 && ` · ${Math.round(e.bid_accuracy * 100)}% acc`}
                 {e.longest_hit_streak > 1 && ` · 🔥${e.longest_hit_streak}`}
               </div>
             </div>
-            <div style={{
-              fontFamily: 'Lora, serif',
-              fontSize: 18,
-              fontWeight: 500,
-              color: e.total_score < 0 ? 'var(--red-text)' : i === 0 ? 'var(--amber)' : 'var(--text-primary)',
-            }}>
-              {e.total_score} pts
+            <div style={{ textAlign: 'right' }}>
+              <div style={{
+                fontFamily: 'Lora, serif',
+                fontSize: 20,
+                fontWeight: 500,
+                lineHeight: 1.1,
+                color: e.rounds_played === 0
+                  ? 'var(--text-secondary)'
+                  : e.skill_score < 0
+                    ? 'var(--red-text)'
+                    : i === 0 ? 'var(--amber)' : 'var(--text-primary)',
+              }}>
+                {e.rounds_played === 0 ? '–' : formatSkill(e.skill_score)}
+              </div>
+              <div style={{ fontSize: 10, color: 'var(--text-secondary)', marginTop: 1 }}>
+                skill
+              </div>
             </div>
           </div>
         ))}
@@ -400,7 +423,14 @@ function MyStats({ variant }) {
   return (
     <>
       <div className="mgrid" style={{ marginBottom: 12 }}>
-        <StatCell label="Total score" value={`${stats.total_score} pts`} accent={stats.total_score < 0 ? 'var(--red-text)' : undefined} />
+        {stats.rounds_played > 0 && (
+          <StatCell
+            label="Skill score"
+            value={formatSkill(stats.skill_score)}
+            accent={stats.skill_score < 0 ? 'var(--red-text)' : stats.skill_score > 0 ? 'var(--amber)' : undefined}
+          />
+        )}
+        <StatCell label="Total score" value={`${formatCompact(stats.total_score)} pts`} accent={stats.total_score < 0 ? 'var(--red-text)' : undefined} />
         {stats.avg_score_per_round >= 0 && (
           <StatCell label="Avg / round" value={stats.avg_score_per_round.toFixed(1)} />
         )}

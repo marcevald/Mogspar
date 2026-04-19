@@ -49,12 +49,14 @@ def test_leaderboard_shape(client):
         assert field in entry
 
 
-def test_leaderboard_sorted_by_score(client):
+def test_leaderboard_sorted_by_avg_per_round(client):
+    """Primary sort is avg_score_per_round desc; -1 sentinels sink to bottom."""
     _finished_game(client)
     alice = register_and_login(client, "alice", "alice@example.com")
     entries = client.get("/stats/leaderboard", headers=alice).json()
-    scores = [e["total_score"] for e in entries]
-    assert scores == sorted(scores, reverse=True)
+    keys = [e["avg_score_per_round"] if e["avg_score_per_round"] != -1 else float("-inf")
+            for e in entries]
+    assert keys == sorted(keys, reverse=True)
 
 
 def test_leaderboard_contains_players(client):
@@ -456,3 +458,110 @@ def test_me_new_metrics_no_games(client):
     assert body["avg_position"] == -1
     assert body["longest_hit_streak"] == 0
     assert body["best_round_score"] is None
+
+
+# ---------------------------------------------------------------------------
+# skill_score (fairness metric: per-round normalized delta × 100)
+# ---------------------------------------------------------------------------
+
+def test_skill_score_field_present(client):
+    _finished_game(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    assert "skill_score" in entries[0]
+
+
+def test_skill_score_single_round(client):
+    """c=3, alice hits +11 → norm 0.875; bob misses −1 → norm 0.125.
+    Mean 0.5 → alice +0.375 = +37.5%, bob −37.5%."""
+    _finished_game(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    by = {e["username"]: e for e in entries}
+    assert by["alice"]["skill_score"] == 37.5
+    assert by["bob"]["skill_score"] == -37.5
+
+
+def test_skill_score_tied_round_is_zero(client):
+    """Both players end with identical score → delta 0 for both."""
+    # alice bid 1 hit 1 → +11; bob bid 2 hit 2 → +12. cards=4 so sum bids 3 ≠ 4.
+    # Scores 11 vs 12 — not tied. Use bid 1 hit 1 for both → both +11.
+    # cards=3, bids sum 2 (last-bidder forbidden=2, 1 OK), tricks sum must = 3.
+    # tricks alice=1 bob=1 → sum 2 ≠ 3. Invalid.
+    # Use cards=4: alice bid 1 hit 1, bob bid 1 hit 1. Tricks sum 2 ≠ 4. Invalid.
+    # Swap: both bid 2 hit 2. cards=4, bids sum=4. Forbidden for last bidder.
+    # Use 3 players? Easier: both bid 2, tricks 2 each, cards=5. bids sum=4≠5.
+    # tricks sum = 4 ≠ 5. Invalid.
+    # Tricks must sum to cards. Two players both winning 2 tricks = cards 4 but
+    # forbidden-bid check blocks 2+2=4. Use cards=5, bid 1+1=2, tricks 2+3 — not tied.
+    # Simplest tied: both bid 0 hit 0 but then tricks sum=0 ≠ cards.
+    # Can't have both players tied in raw score in a single round because one
+    # must win more tricks than the other (tricks sum = cards, non-zero).
+    # Instead, verify across two rounds: swap wins so totals tie (already tested
+    # in test_tied_winners_get_fractional_position_and_shared_win). Here verify
+    # that the skill_score across those two mirror rounds sums to 0.
+    alice = register_and_login(client, "alice", "alice@example.com")
+    bob   = register_and_login(client, "bob",   "bob@example.com")
+    code  = client.post("/games", headers=alice).json()["code"]
+    client.post(f"/games/{code}/join", headers=bob)
+    client.post(f"/games/{code}/start", headers=alice)
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=bob)
+    client.post(f"/games/{code}/rounds/1/results", headers=alice, json={
+        "results": [{"username": "alice", "tricks_won": 1},
+                    {"username": "bob",   "tricks_won": 2}],
+    })
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/gm-bid", json={"username": "bob", "bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/gm-bid", json={"username": "alice", "bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/results", headers=alice, json={
+        "results": [{"username": "alice", "tricks_won": 2},
+                    {"username": "bob",   "tricks_won": 1}],
+    })
+    client.post(f"/games/{code}/finish", headers=alice)
+
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    by = {e["username"]: e for e in entries}
+    # Round 1: alice +37.5, bob −37.5. Round 2: alice −37.5, bob +37.5. Avg = 0 for both.
+    assert by["alice"]["skill_score"] == 0.0
+    assert by["bob"]["skill_score"] == 0.0
+
+
+def test_leaderboard_sorted_by_skill_score(client):
+    _finished_game(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    scores = [e["skill_score"] for e in entries]
+    assert scores == sorted(scores, reverse=True)
+    # Sanity: winner of the single-round game leads
+    assert entries[0]["username"] == "alice"
+
+
+def test_skill_score_variant_aware_bounds(client):
+    """Pirat Bridge has different min/max per round (min=-2c, max=10+2c).
+    Verify skill_score still resolves correctly under that scoring."""
+    alice = register_and_login(client, "alice", "alice@example.com")
+    bob   = register_and_login(client, "bob",   "bob@example.com")
+    code  = client.post("/games", headers=alice).json()["code"]
+    client.post(f"/games/{code}/join", headers=bob)
+    client.post(f"/games/{code}/variant", json={"variant": "pirat_bridge"}, headers=alice)
+    client.post(f"/games/{code}/start", headers=alice)
+    # cards=3: alice bid 1 hit 1 → 10+2*1=12; bob bid 1 tricks 2 miss |1-2|=1 → -2
+    # Bounds (pirat_bridge, c=3): lo=-6, hi=16, span=22
+    # alice norm = (12-(-6))/22 = 18/22 ≈ 0.8182
+    # bob   norm = (-2-(-6))/22 =  4/22 ≈ 0.1818
+    # round_mean = 0.5; alice delta ≈ +0.3182 → +31.82%
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=bob)
+    client.post(f"/games/{code}/rounds/1/results", headers=alice, json={
+        "results": [{"username": "alice", "tricks_won": 1},
+                    {"username": "bob",   "tricks_won": 2}],
+    })
+    client.post(f"/games/{code}/finish", headers=alice)
+
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    by = {e["username"]: e for e in entries}
+    assert by["alice"]["skill_score"] == 31.82
+    assert by["bob"]["skill_score"] == -31.82

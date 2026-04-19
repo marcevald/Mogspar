@@ -47,6 +47,11 @@ class LeaderboardEntry(BaseModel):
     avg_score_per_round: float
     avg_score_per_game: float
     avg_position: float  # 1.0 = best. Fractional for ties (two tied for 1st → 1.5)
+    # Primary fairness metric: average of (per-round normalized score − round mean)
+    # across all finished rounds. Positive = you outperform your round peers;
+    # 0 = exactly average; negative = below. Game-size invariant.
+    # Multiplied by 100 for a percentage-point display ("+8.3%").
+    skill_score: float
     best_round_score: Optional[int] = None
     worst_round_score: Optional[int] = None
     longest_hit_streak: int
@@ -73,6 +78,7 @@ class PersonalStats(BaseModel):
     avg_score_per_round: float
     avg_score_per_game: float
     avg_position: float
+    skill_score: float
     best_round_score: Optional[int] = None
     worst_round_score: Optional[int] = None
     longest_hit_streak: int
@@ -82,6 +88,15 @@ class PersonalStats(BaseModel):
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+def _round_score_bounds(cards: int, variant: GameVariant) -> tuple[int, int]:
+    """Theoretical (min, max) score a player can earn in a single round."""
+    if variant == GameVariant.pirat_bridge:
+        # hit = 10 + 2*tricks_won (max at tricks_won=cards); miss = -2*|b-t| (worst -2*cards)
+        return (-2 * cards, 10 + 2 * cards)
+    # Møgspar: hit = 10+bid (max at bid=cards); miss = -|bid-tricks_won| (min at ±cards)
+    return (-cards, 10 + cards)
+
 
 def _compute_stats_for_games(games: list[Game]) -> dict:
     """
@@ -103,6 +118,14 @@ def _compute_stats_for_games(games: list[Game]) -> dict:
 
             bid_by_player_id = {b.player_id: b for b in round_.bids}
 
+            # Pre-compute per-player normalized score for this round (for skill_score)
+            lo, hi = _round_score_bounds(round_.cards_per_player, game.variant)
+            span = hi - lo  # > 0 for any valid round
+            round_norms: dict[int, float] = {}
+            for tr in round_.trick_results:
+                round_norms[tr.player_id] = (tr.score - lo) / span
+            round_mean_norm = (sum(round_norms.values()) / len(round_norms)) if round_norms else 0.0
+
             for tr in round_.trick_results:
                 pid = tr.player_id
                 if pid not in stats:
@@ -120,12 +143,14 @@ def _compute_stats_for_games(games: list[Game]) -> dict:
                         "games_ranked": 0,
                         "current_streak": 0,
                         "longest_streak": 0,
+                        "skill_delta_sum": 0.0,
                     }
                 s = stats[pid]
                 s["total_score"] += tr.score
                 s["rounds_played"] += 1
                 s["game_ids"].add(game.id)
                 game_score[pid] = game_score.get(pid, 0) + tr.score
+                s["skill_delta_sum"] += round_norms[pid] - round_mean_norm
 
                 if s["best_round_score"] is None or tr.score > s["best_round_score"]:
                     s["best_round_score"] = tr.score
@@ -166,9 +191,19 @@ def _compute_stats_for_games(games: list[Game]) -> dict:
     return stats
 
 
+def _leaderboard_sort_key(e: "LeaderboardEntry"):
+    """Primary: skill_score desc. Tiebreakers: avg_score_per_round desc, total_score desc.
+    Players with no rounds (skill_score sentinel) sort to the bottom."""
+    skill = e.skill_score if e.rounds_played > 0 else float("-inf")
+    avg = e.avg_score_per_round if e.avg_score_per_round != -1 else float("-inf")
+    return (-skill, -avg, -e.total_score)
+
+
 def _entry_from_stats(s: dict) -> "LeaderboardEntry":
     games_n = len(s["game_ids"])
     rounds_n = s["rounds_played"]
+    # skill_score: average per-round (norm − round_mean), expressed as percentage points
+    skill_score = round(100 * s["skill_delta_sum"] / rounds_n, 2) if rounds_n else 0.0
     return LeaderboardEntry(
         username=s["player"].username,
         is_registered=s["player"].user_id is not None,
@@ -181,6 +216,7 @@ def _entry_from_stats(s: dict) -> "LeaderboardEntry":
         avg_score_per_round=round(s["total_score"] / rounds_n, 2) if rounds_n else -1,
         avg_score_per_game=round(s["total_score"] / games_n, 2) if games_n else -1,
         avg_position=round(s["position_sum"] / s["games_ranked"], 2) if s["games_ranked"] else -1,
+        skill_score=skill_score,
         best_round_score=s["best_round_score"],
         worst_round_score=s["worst_round_score"],
         longest_hit_streak=s["longest_streak"],
@@ -205,7 +241,7 @@ def get_leaderboard(
     stats = _compute_stats_for_games(finished_games)
 
     entries = [_entry_from_stats(s) for s in stats.values()]
-    return sorted(entries, key=lambda e: e.total_score, reverse=True)
+    return sorted(entries, key=_leaderboard_sort_key)
 
 
 @router.get("/me", response_model=PersonalStats)
@@ -222,7 +258,7 @@ def get_my_stats(
             games_played=0, games_won=0, total_score=0,
             rounds_played=0, bid_accuracy=-1,
             win_rate=-1, avg_score_per_round=-1, avg_score_per_game=-1, avg_position=-1,
-            longest_hit_streak=0,
+            skill_score=0.0, longest_hit_streak=0,
             recent_games=[],
         )
 
@@ -277,6 +313,7 @@ def get_my_stats(
             avg_score_per_round=e.avg_score_per_round,
             avg_score_per_game=e.avg_score_per_game,
             avg_position=e.avg_position,
+            skill_score=e.skill_score,
             best_round_score=e.best_round_score,
             worst_round_score=e.worst_round_score,
             longest_hit_streak=e.longest_hit_streak,
@@ -286,7 +323,7 @@ def get_my_stats(
         username=player.username,
         games_played=0, games_won=0, total_score=0, rounds_played=0,
         bid_accuracy=-1, win_rate=-1, avg_score_per_round=-1,
-        avg_score_per_game=-1, avg_position=-1, longest_hit_streak=0,
+        avg_score_per_game=-1, avg_position=-1, skill_score=0.0, longest_hit_streak=0,
         recent_games=recent_games,
     )
 
@@ -399,7 +436,7 @@ def get_scoped_stats(
         game_code=game_code if scope == Scope.game else None,
         variant=variant,
         games_count=len(games),
-        players=sorted(entries, key=lambda e: e.total_score, reverse=True),
+        players=sorted(entries, key=_leaderboard_sort_key),
     )
 
 
