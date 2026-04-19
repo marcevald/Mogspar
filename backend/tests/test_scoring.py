@@ -90,7 +90,7 @@ def test_scoring_bid_zero_hit(client):
 
 
 def test_scoring_pirat_bridge(client):
-    """Pirat Bridge: hit = 10 + 2*tricks_won, miss = -2."""
+    """Pirat Bridge: hit = 10 + 2*tricks_won, miss = -2*|bid - tricks_won|."""
     alice = register_and_login(client, "alice", "alice@example.com")
     bob   = register_and_login(client, "bob",   "bob@example.com")
     code  = client.post("/games", headers=alice).json()["code"]
@@ -110,6 +110,57 @@ def test_scoring_pirat_bridge(client):
     results = {r["username"]: r for r in resp.json()["results"]}
     assert results["alice"]["score"] == 12
     assert results["bob"]["score"]   == -2
+
+
+def _play_pb_round(client, cards, alice_bid, bob_bid, alice_tricks, bob_tricks):
+    """Set up a Pirat Bridge 2-player game with one round, return results dict."""
+    alice = register_and_login(client, "alice", "alice@example.com")
+    bob   = register_and_login(client, "bob",   "bob@example.com")
+    code  = client.post("/games", headers=alice).json()["code"]
+    client.post(f"/games/{code}/join", headers=bob)
+    client.post(f"/games/{code}/variant", json={"variant": "pirat_bridge"}, headers=alice)
+    client.post(f"/games/{code}/start", headers=alice)
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": cards}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": alice_bid}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": bob_bid}, headers=bob)
+    resp = client.post(f"/games/{code}/rounds/1/results", headers=alice, json={
+        "results": [
+            {"username": "alice", "tricks_won": alice_tricks},
+            {"username": "bob",   "tricks_won": bob_tricks},
+        ]
+    })
+    return {r["username"]: r for r in resp.json()["results"]}
+
+
+def test_scoring_pirat_bridge_miss_scales_with_delta(client):
+    # cards=5, alice bids 0 (miss |0-3|=3 → -6), bob bids 3 (hit → 10+2*2=14? need tricks sum=5)
+    # alice tricks=3, bob tricks=2 → alice miss |0-3|=3 → -6; bob miss |3-2|=1 → -2
+    r = _play_pb_round(client, cards=5, alice_bid=0, bob_bid=3, alice_tricks=3, bob_tricks=2)
+    assert r["alice"]["score"] == -6
+    assert r["bob"]["score"]   == -2
+
+
+def test_scoring_pirat_bridge_hit_zero(client):
+    # cards=3, alice bids 0 wins 0 → hit → 10 + 2*0 = 10; bob bids 2 wins 3 → miss |2-3|=1 → -2
+    r = _play_pb_round(client, cards=3, alice_bid=0, bob_bid=2, alice_tricks=0, bob_tricks=3)
+    assert r["alice"]["score"] == 10
+    assert r["bob"]["score"]   == -2
+
+
+def test_scoring_pirat_bridge_hit_scales_with_tricks(client):
+    # cards=5, alice bids 4 wins 4 → 10 + 2*4 = 18; bob bids 0 wins 1 → miss → -2
+    r = _play_pb_round(client, cards=5, alice_bid=4, bob_bid=0, alice_tricks=4, bob_tricks=1)
+    assert r["alice"]["score"] == 18
+    assert r["bob"]["score"]   == -2
+
+
+def test_scoring_pirat_bridge_max_miss(client):
+    # cards=4, alice bids 4 wins 0 → miss |4-0|=4 → -8; bob bids 0 wins 4 → miss |0-4|=4 → -8
+    # (bids sum=4=cards, so we need to avoid last-bidder violation: alice=3, bob=0, cards=4)
+    # redo: alice=3 wins 0 → miss |3-0|=3 → -6; bob=0 wins 4 → miss |0-4|=4 → -8
+    r = _play_pb_round(client, cards=4, alice_bid=3, bob_bid=0, alice_tricks=0, bob_tricks=4)
+    assert r["alice"]["score"] == -6
+    assert r["bob"]["score"]   == -8
 
 
 def test_submit_results_requires_game_master(client):

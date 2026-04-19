@@ -23,11 +23,11 @@ router = APIRouter(prefix="/games", tags=["rounds"])
 
 def _calculate_score(bid: int, tricks_won: int, variant: GameVariant = GameVariant.mogspar) -> int:
     """
-    Møgspar:     hit = 10 + bid,          miss = -(|bid - tricks_won|)
-    Pirat Bridge: hit = 10 + 2*tricks_won, miss = -2
+    Møgspar:      hit = 10 + bid,           miss = -|bid - tricks_won|
+    Pirat Bridge: hit = 10 + 2*tricks_won,  miss = -2*|bid - tricks_won|
     """
     if variant == GameVariant.pirat_bridge:
-        return (10 + 2 * tricks_won) if bid == tricks_won else -2
+        return (10 + 2 * tricks_won) if bid == tricks_won else -2 * abs(bid - tricks_won)
     if bid == tricks_won:
         return 10 + bid
     return -abs(tricks_won - bid)
