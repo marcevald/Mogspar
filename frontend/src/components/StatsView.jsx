@@ -32,8 +32,7 @@ function ScopedLeaderboard({ variant }) {
   const [customPlayers, setCustomPlayers] = useState([])
   const [lineups, setLineups] = useState(null)
   const [lineupIdx, setLineupIdx] = useState(null)
-  const [gameCode, setGameCode] = useState('')
-  const [appliedGameCode, setAppliedGameCode] = useState('')
+  const [selectedGameCode, setSelectedGameCode] = useState(null)
 
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -77,11 +76,11 @@ function ScopedLeaderboard({ variant }) {
       }
     }
     if (scope === 'game') {
-      if (!appliedGameCode) return null
-      return { scope: 'game', game_code: appliedGameCode, variant: variant ?? undefined }
+      if (!selectedGameCode) return null
+      return { scope: 'game', game_code: selectedGameCode, variant: variant ?? undefined }
     }
     return null
-  }, [scope, match, customPlayers, lineups, lineupIdx, appliedGameCode, variant])
+  }, [scope, match, customPlayers, lineups, lineupIdx, selectedGameCode, variant])
 
   // Fetch scoped stats
   useEffect(() => {
@@ -117,10 +116,10 @@ function ScopedLeaderboard({ variant }) {
       )}
 
       {scope === 'game' && (
-        <GameCodeInput
-          value={gameCode}
-          onChange={setGameCode}
-          onApply={() => setAppliedGameCode(gameCode.trim().toUpperCase())}
+        <MyGamesPicker
+          variant={variant}
+          selectedCode={selectedGameCode}
+          onSelect={setSelectedGameCode}
         />
       )}
 
@@ -136,7 +135,7 @@ function ScopedLeaderboard({ variant }) {
 function ScopePrompt({ scope }) {
   const msg = scope === 'lineup' ? 'Pick a lineup above.'
     : scope === 'custom' ? 'Add at least one player above.'
-    : scope === 'game' ? 'Enter a game code above.'
+    : scope === 'game' ? 'Pick a game above.'
     : ''
   return (
     <div className="card" style={{ textAlign: 'center', padding: '24px 14px' }}>
@@ -269,10 +268,10 @@ function CustomScopeControls({ players, onChange, match, onMatchChange }) {
       )}
 
       <input
+        className="inp"
         value={query}
         onChange={e => setQuery(e.target.value)}
         placeholder="Add player..."
-        style={{ width: '100%', padding: '8px 10px', fontSize: 14, boxSizing: 'border-box' }}
       />
       {options.length > 0 && (
         <div className="csect" style={{ marginTop: 4 }}>
@@ -306,19 +305,71 @@ function CustomScopeControls({ players, onChange, match, onMatchChange }) {
   )
 }
 
-function GameCodeInput({ value, onChange, onApply }) {
+function MyGamesPicker({ variant, selectedCode, onSelect }) {
+  const [games, setGames] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    setGames(null); setError('')
+    api.stats.me(variant)
+      .then(s => {
+        const finished = s.recent_games.filter(g => g.status === 'finished')
+        setGames(finished)
+        if (finished.length && !finished.some(g => g.code === selectedCode)) {
+          onSelect(finished[0].code)
+        }
+      })
+      .catch(e => setError(e.message))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [variant])
+
+  if (error) return <p className="alt altw">{error}</p>
+  if (games === null) return <Spinner />
+  if (games.length === 0) return (
+    <div className="card" style={{ textAlign: 'center', padding: '24px 14px', marginBottom: 10 }}>
+      <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+        No finished games yet.
+      </p>
+    </div>
+  )
+
   return (
     <div style={{ marginBottom: 10 }}>
-      <div className="slbl">Game code</div>
-      <div style={{ display: 'flex', gap: 6 }}>
-        <input
-          value={value}
-          onChange={e => onChange(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') onApply() }}
-          placeholder="MØG-47"
-          style={{ flex: 1, padding: '8px 10px', fontSize: 14, boxSizing: 'border-box' }}
-        />
-        <button className="btn" onClick={onApply}>Show</button>
+      <div className="slbl">Game</div>
+      <div className="csect">
+        {games.map(g => {
+          const date = new Date(g.created_at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+          const isActive = selectedCode === g.code
+          return (
+            <button
+              key={g.code}
+              className={`brow ${isActive ? 'active' : ''}`}
+              style={{
+                background: isActive ? 'var(--accent-bg)' : undefined,
+                width: '100%', textAlign: 'left', cursor: 'pointer',
+              }}
+              onClick={() => onSelect(g.code)}
+            >
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500 }}>
+                  <span className="gccode">{g.code}</span>
+                  <span className="txt-s">{date}</span>
+                </div>
+                <div className="txt-s" style={{ marginTop: 2 }}>
+                  {g.num_players} players · {g.rounds_played} rounds · Rank #{g.rank}
+                </div>
+              </div>
+              <div style={{
+                fontFamily: 'Lora, serif',
+                fontSize: 15,
+                fontWeight: 500,
+                color: g.your_score < 0 ? 'var(--red-text)' : g.rank === 1 ? 'var(--amber)' : 'var(--text-primary)',
+              }}>
+                {g.your_score} pts
+              </div>
+            </button>
+          )
+        })}
       </div>
     </div>
   )
