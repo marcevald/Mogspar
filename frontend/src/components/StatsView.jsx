@@ -171,7 +171,9 @@ function LeaderboardList({ data }) {
               <div className="txt-s">
                 {e.games_played} game{e.games_played !== 1 ? 's' : ''}
                 {e.games_won > 0 && ` · ${e.games_won} won`}
-                {e.bid_accuracy >= 0 && ` · ${Math.round(e.bid_accuracy * 100)}% bid accuracy`}
+                {e.avg_score_per_round >= 0 && ` · ${e.avg_score_per_round.toFixed(1)}/round`}
+                {e.bid_accuracy >= 0 && ` · ${Math.round(e.bid_accuracy * 100)}% acc`}
+                {e.longest_hit_streak > 1 && ` · 🔥${e.longest_hit_streak}`}
               </div>
             </div>
             <div style={{
@@ -348,11 +350,29 @@ function MyStats({ variant }) {
     <>
       <div className="mgrid" style={{ marginBottom: 12 }}>
         <StatCell label="Total score" value={`${stats.total_score} pts`} accent={stats.total_score < 0 ? 'var(--red-text)' : undefined} />
+        {stats.avg_score_per_round >= 0 && (
+          <StatCell label="Avg / round" value={stats.avg_score_per_round.toFixed(1)} />
+        )}
+        {stats.avg_score_per_game >= 0 && (
+          <StatCell label="Avg / game" value={stats.avg_score_per_game.toFixed(1)} />
+        )}
+        {stats.avg_position >= 0 && (
+          <StatCell label="Avg rank" value={stats.avg_position.toFixed(2)} />
+        )}
         <StatCell label="Games played" value={stats.games_played} />
         <StatCell label="Games won" value={stats.games_won} />
         {winRate !== null && <StatCell label="Win rate" value={`${winRate}%`} />}
         <StatCell label="Rounds played" value={stats.rounds_played} />
         {stats.bid_accuracy >= 0 && <StatCell label="Bid accuracy" value={`${Math.round(stats.bid_accuracy * 100)}%`} />}
+        {stats.longest_hit_streak > 0 && (
+          <StatCell label="Best streak" value={`🔥 ${stats.longest_hit_streak}`} />
+        )}
+        {stats.best_round_score !== null && stats.best_round_score !== undefined && (
+          <StatCell label="Best round" value={`+${stats.best_round_score}`} />
+        )}
+        {stats.worst_round_score !== null && stats.worst_round_score !== undefined && (
+          <StatCell label="Worst round" value={stats.worst_round_score} accent={stats.worst_round_score < 0 ? 'var(--red-text)' : undefined} />
+        )}
       </div>
 
       {stats.recent_games.length > 0 && (

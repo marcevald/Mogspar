@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from enum import Enum
+from itertools import groupby
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -41,6 +42,14 @@ class LeaderboardEntry(BaseModel):
     total_score: int
     rounds_played: int
     bid_accuracy: float  # 0.0–1.0, -1 means no bids recorded
+    # Derived metrics (-1 sentinel where denominator is zero)
+    win_rate: float
+    avg_score_per_round: float
+    avg_score_per_game: float
+    avg_position: float  # 1.0 = best. Fractional for ties (two tied for 1st → 1.5)
+    best_round_score: Optional[int] = None
+    worst_round_score: Optional[int] = None
+    longest_hit_streak: int
 
 
 class RecentGame(BaseModel):
@@ -60,6 +69,13 @@ class PersonalStats(BaseModel):
     total_score: int
     rounds_played: int
     bid_accuracy: float
+    win_rate: float
+    avg_score_per_round: float
+    avg_score_per_game: float
+    avg_position: float
+    best_round_score: Optional[int] = None
+    worst_round_score: Optional[int] = None
+    longest_hit_streak: int
     recent_games: list[RecentGame]
 
 
@@ -74,11 +90,14 @@ def _compute_stats_for_games(games: list[Game]) -> dict:
     """
     stats: dict[int, dict] = {}
 
-    for game in games:
-        # Per-game score for win calculation
-        game_score: dict[int, int] = {}
+    # Chronological order so hit-streaks carry correctly across games
+    ordered_games = sorted(games, key=lambda g: g.created_at)
 
-        for round_ in game.rounds:
+    for game in ordered_games:
+        game_score: dict[int, int] = {}
+        ordered_rounds = sorted(game.rounds, key=lambda r: r.round_number)
+
+        for round_ in ordered_rounds:
             if round_.status != RoundStatus.finished:
                 continue
 
@@ -95,26 +114,77 @@ def _compute_stats_for_games(games: list[Game]) -> dict:
                         "rounds_played": 0,
                         "bids_hit": 0,
                         "bids_total": 0,
+                        "best_round_score": None,
+                        "worst_round_score": None,
+                        "position_sum": 0.0,
+                        "games_ranked": 0,
+                        "current_streak": 0,
+                        "longest_streak": 0,
                     }
-                stats[pid]["total_score"] += tr.score
-                stats[pid]["rounds_played"] += 1
-                stats[pid]["game_ids"].add(game.id)
+                s = stats[pid]
+                s["total_score"] += tr.score
+                s["rounds_played"] += 1
+                s["game_ids"].add(game.id)
                 game_score[pid] = game_score.get(pid, 0) + tr.score
+
+                if s["best_round_score"] is None or tr.score > s["best_round_score"]:
+                    s["best_round_score"] = tr.score
+                if s["worst_round_score"] is None or tr.score < s["worst_round_score"]:
+                    s["worst_round_score"] = tr.score
 
                 b = bid_by_player_id.get(pid)
                 if b:
-                    stats[pid]["bids_total"] += 1
+                    s["bids_total"] += 1
                     if b.bid == tr.tricks_won:
-                        stats[pid]["bids_hit"] += 1
+                        s["bids_hit"] += 1
+                        s["current_streak"] += 1
+                        if s["current_streak"] > s["longest_streak"]:
+                            s["longest_streak"] = s["current_streak"]
+                    else:
+                        s["current_streak"] = 0
 
-        # Determine winner(s) of this game
+        # Wins + fractional positions
         if game_score:
             best = max(game_score.values())
             for pid, score in game_score.items():
                 if score == best and pid in stats:
                     stats[pid]["games_won"] += 1
 
+            # Rank players by score desc; tied players share the mean of their positions
+            scores_sorted = sorted(game_score.items(), key=lambda x: -x[1])
+            running = 0
+            for score, group in groupby(scores_sorted, key=lambda x: x[1]):
+                group_list = list(group)
+                k = len(group_list)
+                avg_pos = running + (k + 1) / 2
+                for pid, _ in group_list:
+                    if pid in stats:
+                        stats[pid]["position_sum"] += avg_pos
+                        stats[pid]["games_ranked"] += 1
+                running += k
+
     return stats
+
+
+def _entry_from_stats(s: dict) -> "LeaderboardEntry":
+    games_n = len(s["game_ids"])
+    rounds_n = s["rounds_played"]
+    return LeaderboardEntry(
+        username=s["player"].username,
+        is_registered=s["player"].user_id is not None,
+        games_played=games_n,
+        games_won=s["games_won"],
+        total_score=s["total_score"],
+        rounds_played=rounds_n,
+        bid_accuracy=round(s["bids_hit"] / s["bids_total"], 2) if s["bids_total"] else -1,
+        win_rate=round(s["games_won"] / games_n, 2) if games_n else -1,
+        avg_score_per_round=round(s["total_score"] / rounds_n, 2) if rounds_n else -1,
+        avg_score_per_game=round(s["total_score"] / games_n, 2) if games_n else -1,
+        avg_position=round(s["position_sum"] / s["games_ranked"], 2) if s["games_ranked"] else -1,
+        best_round_score=s["best_round_score"],
+        worst_round_score=s["worst_round_score"],
+        longest_hit_streak=s["longest_streak"],
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -134,18 +204,7 @@ def get_leaderboard(
     finished_games = q.all()
     stats = _compute_stats_for_games(finished_games)
 
-    entries = [
-        LeaderboardEntry(
-            username=s["player"].username,
-            is_registered=s["player"].user_id is not None,
-            games_played=len(s["game_ids"]),
-            games_won=s["games_won"],
-            total_score=s["total_score"],
-            rounds_played=s["rounds_played"],
-            bid_accuracy=round(s["bids_hit"] / s["bids_total"], 2) if s["bids_total"] else -1,
-        )
-        for s in stats.values()
-    ]
+    entries = [_entry_from_stats(s) for s in stats.values()]
     return sorted(entries, key=lambda e: e.total_score, reverse=True)
 
 
@@ -161,7 +220,10 @@ def get_my_stats(
         return PersonalStats(
             username=current_user.username,
             games_played=0, games_won=0, total_score=0,
-            rounds_played=0, bid_accuracy=-1, recent_games=[],
+            rounds_played=0, bid_accuracy=-1,
+            win_rate=-1, avg_score_per_round=-1, avg_score_per_game=-1, avg_position=-1,
+            longest_hit_streak=0,
+            recent_games=[],
         )
 
     # All games this player is part of, newest first
@@ -202,13 +264,29 @@ def get_my_stats(
             rank=rank,
         ))
 
+    if my:
+        e = _entry_from_stats(my)
+        return PersonalStats(
+            username=player.username,
+            games_played=e.games_played,
+            games_won=e.games_won,
+            total_score=e.total_score,
+            rounds_played=e.rounds_played,
+            bid_accuracy=e.bid_accuracy,
+            win_rate=e.win_rate,
+            avg_score_per_round=e.avg_score_per_round,
+            avg_score_per_game=e.avg_score_per_game,
+            avg_position=e.avg_position,
+            best_round_score=e.best_round_score,
+            worst_round_score=e.worst_round_score,
+            longest_hit_streak=e.longest_hit_streak,
+            recent_games=recent_games,
+        )
     return PersonalStats(
         username=player.username,
-        games_played=len(finished_games),
-        games_won=my["games_won"] if my else 0,
-        total_score=my["total_score"] if my else 0,
-        rounds_played=my["rounds_played"] if my else 0,
-        bid_accuracy=round(my["bids_hit"] / my["bids_total"], 2) if my and my["bids_total"] else -1,
+        games_played=0, games_won=0, total_score=0, rounds_played=0,
+        bid_accuracy=-1, win_rate=-1, avg_score_per_round=-1,
+        avg_score_per_game=-1, avg_position=-1, longest_hit_streak=0,
         recent_games=recent_games,
     )
 
@@ -313,18 +391,7 @@ def get_scoped_stats(
     )
 
     stats = _compute_stats_for_games(games)
-    entries = [
-        LeaderboardEntry(
-            username=s["player"].username,
-            is_registered=s["player"].user_id is not None,
-            games_played=len(s["game_ids"]),
-            games_won=s["games_won"],
-            total_score=s["total_score"],
-            rounds_played=s["rounds_played"],
-            bid_accuracy=round(s["bids_hit"] / s["bids_total"], 2) if s["bids_total"] else -1,
-        )
-        for s in stats.values()
-    ]
+    entries = [_entry_from_stats(s) for s in stats.values()]
     return ScopedStatsResponse(
         scope=scope,
         match=match if scope == Scope.players else None,

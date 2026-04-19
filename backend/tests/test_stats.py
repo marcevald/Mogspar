@@ -314,3 +314,145 @@ def test_lineups_requires_auth(client):
 def test_lineups_empty_when_no_games(client):
     alice = register_and_login(client, "alice", "alice@example.com")
     assert client.get("/stats/lineups", headers=alice).json() == []
+
+
+# ---------------------------------------------------------------------------
+# New metrics (avg score, position, streaks, best/worst round)
+# ---------------------------------------------------------------------------
+
+def test_leaderboard_new_metric_fields_present(client):
+    _finished_game(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    e = entries[0]
+    for field in ("win_rate", "avg_score_per_round", "avg_score_per_game",
+                  "avg_position", "best_round_score", "worst_round_score",
+                  "longest_hit_streak"):
+        assert field in e
+
+
+def test_avg_score_and_position_single_round(client):
+    """alice hits (+11), bob misses (-1). alice 1st, bob 2nd."""
+    _finished_game(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    by_user = {e["username"]: e for e in entries}
+    assert by_user["alice"]["avg_score_per_round"] == 11.0
+    assert by_user["alice"]["avg_score_per_game"] == 11.0
+    assert by_user["alice"]["avg_position"] == 1.0
+    assert by_user["alice"]["win_rate"] == 1.0
+    assert by_user["alice"]["best_round_score"] == 11
+    assert by_user["alice"]["worst_round_score"] == 11
+    assert by_user["alice"]["longest_hit_streak"] == 1
+
+    assert by_user["bob"]["avg_position"] == 2.0
+    assert by_user["bob"]["win_rate"] == 0.0
+    assert by_user["bob"]["longest_hit_streak"] == 0
+
+
+def test_tied_winners_get_fractional_position_and_shared_win(client):
+    """Both players tie: each gets games_won=1, avg_position=1.5."""
+    # alice bids 1 hits 1 → +11. bob bids 2 hits 2 → +12. Cards=3 so 1+2=3 forbidden
+    # for last bidder. So use bids=(1,1) and tricks=(1,2): alice=+11, bob=-1.
+    # That's not a tie. To tie, we need equal scores. alice bid=1 tricks=1 → 11;
+    # bob bid=2 forbidden (last=3-1=2). Different approach:
+    # cards=4, alice bids 1 hits 1 → +11; bob bids 1 tricks 3 → miss |1-3|=-2.
+    # Still not tied.
+    # Simplest tie: both bid 1 and both hit 1 tricks; cards=3 → tricks sum 2 ≠ 3, invalid.
+    # Use 3 players? Skip: build a custom finished game where they both get same score.
+    alice = register_and_login(client, "alice", "alice@example.com")
+    bob   = register_and_login(client, "bob",   "bob@example.com")
+    code  = client.post("/games", headers=alice).json()["code"]
+    client.post(f"/games/{code}/join", headers=bob)
+    client.post(f"/games/{code}/start", headers=alice)
+    # Round 1, cards=3: both bid 1 (last bidder forbidden=2, OK). Tricks 1+2=3.
+    # alice hits=+11, bob misses=-1. Not tied.
+    # Add a round 2 cards=3 with swapped tricks → bob hits +11, alice misses -1.
+    # Then totals are both 10. But wait, round 2 first_player rotates — does that
+    # affect bid order? The GM endpoint accepts explicit bids per player via
+    # /rounds/{n}/bid, order-checked. We just need both players to bid.
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=bob)
+    client.post(f"/games/{code}/rounds/1/results", headers=alice, json={
+        "results": [{"username": "alice", "tricks_won": 1},
+                    {"username": "bob",   "tricks_won": 2}],
+    })
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice)
+    # Bid order may rotate — post via GM endpoint which takes username explicitly.
+    # Actually /rounds/{n}/bid uses the player's own token; rounds router validates
+    # seat order. Safer: use /gm-bid if available. The /gm-bid endpoint accepts
+    # {username, bid} from the GM. Use it to bypass seat-order issues in tests.
+    client.post(f"/games/{code}/rounds/2/gm-bid", json={"username": "bob", "bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/gm-bid", json={"username": "alice", "bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/results", headers=alice, json={
+        "results": [{"username": "alice", "tricks_won": 2},
+                    {"username": "bob",   "tricks_won": 1}],
+    })
+    client.post(f"/games/{code}/finish", headers=alice)
+
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    by_user = {e["username"]: e for e in entries}
+    # Totals: alice = 11 + (-1) = 10; bob = -1 + 11 = 10 — tied for 1st
+    assert by_user["alice"]["total_score"] == 10
+    assert by_user["bob"]["total_score"] == 10
+    assert by_user["alice"]["games_won"] == 1
+    assert by_user["bob"]["games_won"] == 1
+    assert by_user["alice"]["avg_position"] == 1.5
+    assert by_user["bob"]["avg_position"] == 1.5
+
+
+def test_hit_streak_across_rounds(client):
+    """Two consecutive hits → streak=2."""
+    alice = register_and_login(client, "alice", "alice@example.com")
+    bob   = register_and_login(client, "bob",   "bob@example.com")
+    code  = client.post("/games", headers=alice).json()["code"]
+    client.post(f"/games/{code}/join", headers=bob)
+    client.post(f"/games/{code}/start", headers=alice)
+    # Round 1 cards=4: alice bid 1 hit → +11; bob bid 1 tricks 3 miss → -2
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 4}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=bob)
+    client.post(f"/games/{code}/rounds/1/results", headers=alice, json={
+        "results": [{"username": "alice", "tricks_won": 1},
+                    {"username": "bob",   "tricks_won": 3}],
+    })
+    # Round 2 cards=4: alice bid 2 hit → +12; bob bid 1 tricks 2 miss → -1
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 4}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/gm-bid", json={"username": "bob", "bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/gm-bid", json={"username": "alice", "bid": 2}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/results", headers=alice, json={
+        "results": [{"username": "alice", "tricks_won": 2},
+                    {"username": "bob",   "tricks_won": 2}],
+    })
+    client.post(f"/games/{code}/finish", headers=alice)
+
+    entries = client.get("/stats/leaderboard", headers=alice).json()
+    by_user = {e["username"]: e for e in entries}
+    assert by_user["alice"]["longest_hit_streak"] == 2
+    assert by_user["bob"]["longest_hit_streak"] == 0
+    # best_round_score alice: round 1 = 11 (bid=1), round 2 = 12 (bid=2)
+    assert by_user["alice"]["best_round_score"] == 12
+    assert by_user["alice"]["worst_round_score"] == 11
+
+
+def test_me_includes_new_metrics(client):
+    _, alice, _ = _finished_game(client)
+    body = client.get("/stats/me", headers=alice).json()
+    for field in ("win_rate", "avg_score_per_round", "avg_score_per_game",
+                  "avg_position", "best_round_score", "worst_round_score",
+                  "longest_hit_streak"):
+        assert field in body
+    assert body["avg_score_per_round"] == 11.0
+    assert body["avg_position"] == 1.0
+    assert body["longest_hit_streak"] == 1
+
+
+def test_me_new_metrics_no_games(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    body = client.get("/stats/me", headers=alice).json()
+    assert body["win_rate"] == -1
+    assert body["avg_score_per_round"] == -1
+    assert body["avg_position"] == -1
+    assert body["longest_hit_streak"] == 0
+    assert body["best_round_score"] is None
