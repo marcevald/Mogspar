@@ -19,7 +19,7 @@ won, and scores in real time.
 |------------|-------------------------------------|
 | Frontend   | React + Vite + Tailwind CSS         |
 | Backend    | Python + FastAPI                    |
-| Database   | SQLite (dev) → PostgreSQL (Pi)      |
+| Database   | SQLite (dev and VPS) → PostgreSQL   |
 | Real-time  | WebSockets (FastAPI built-in)       |
 | Auth       | JWT tokens                          |
 | Deployment | Docker Compose                      |
@@ -193,8 +193,14 @@ docker compose run --rm backend pytest -v   # run tests
 
 ## Hosting target
 
-Self-hosted on a Raspberry Pi at home. Docker Compose deployment.
+The one.com VPS (next to the Kuverter app), at `https://spil.eltonevald.dk`,
+behind a Cloudflare Tunnel; `docker-compose.prod.yml`, nightly SQLite backups
+shipped to Google Drive by rclone. Everything about it is in `docs/hosting.md`.
 SQLite for now, PostgreSQL migration planned for later.
+
+Until the desktop's old stack is retired, it runs from `D:\dev\mogspar` and its
+nginx bind-mounts `nginx/nginx.conf` from there: never switch branches in that
+folder; work on other branches in a worktree (e.g. `D:\dev\mogspar-vps`).
 
 ### Mockup file
 The full interactive mockup for all 9 screens is in `docs/mockups.html`.

@@ -18,7 +18,9 @@ No service publishes a port. Docker's published ports go around ufw, so keep it 
 
 The repo is cloned to `/srv/mogspar/app`. Every `docker compose` command below runs from there with `-f docker-compose.prod.yml`; to save typing, put `export COMPOSE_FILE=docker-compose.prod.yml` in `~/.bashrc` and drop the `-f`.
 
-Before the move, the app ran on the Raspberry Pi at home with nginx + certbot (the `master` branch at the time). That setup is untouched on the Pi, so the way back is in *Rolling back to the Pi*.
+Before the move, the app ran on Marc's desktop from `D:\dev\mogspar` with nginx + certbot and ports 80/443 forwarded by the home router. That setup is the tag `desktop-hosting`; the way back is in *Rolling back to the desktop*.
+
+On the desktop, the running nginx bind-mounts `D:\dev\mogspar\nginx\nginx.conf`, so that folder must stay on `master` (or `desktop-hosting`) until the desktop's stack is retired. Work on this branch in a separate worktree, e.g. `D:\dev\mogspar-vps`, never by switching branches in `D:\dev\mogspar`.
 
 ## The VPS
 
@@ -38,9 +40,9 @@ The backups folder belongs to uid 1000, which is both `administrator` on the VPS
 
 Copy `.env.production.example` to `.env` and fill it in (`chmod 600 .env`).
 
-- `SECRET_KEY`: copy it from the Pi's `.env`, so the sign-ins on everyone's phones keep working. A new one signs everybody out, which is harmless.
+- `SECRET_KEY`: copy it from the desktop's `D:\dev\mogspar\.env`, so the sign-ins on everyone's phones keep working. A new one signs everybody out, which is harmless.
 - `ALLOWED_ORIGINS=https://spil.eltonevald.dk`
-- `INVITE_CODE`: same as on the Pi.
+- `INVITE_CODE`: same as on the desktop.
 - `CLOUDFLARE_TUNNEL_TOKEN`: from the next section.
 - `MOGSPAR_BACKUPS=/srv/mogspar/backups`
 
@@ -50,10 +52,10 @@ Møgspar gets its own tunnel, separate from Kuverter's, so the two Compose proje
 
 1. Cloudflare dashboard → *Zero Trust → Networks → Tunnels → Create a tunnel*, type *Cloudflared*, name `mogspar`.
 2. On *Install and run a connector*, pick Docker and copy the token at the end of the command into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`. Don't run the command.
-3. **Don't add the public hostname yet.** `spil.eltonevald.dk` still has a DNS record pointing at the Pi, and Cloudflare won't add the hostname while it exists. That is the cut-over step below.
+3. **Don't add the public hostname yet.** `spil.eltonevald.dk` still has a DNS record pointing at the home IP, and Cloudflare won't add the hostname while it exists. That is the cut-over step below.
 4. Plain HTTP must go to HTTPS: if *SSL/TLS → Edge Certificates → Always Use HTTPS* is on for the zone, nothing to do. Otherwise add a redirect rule for hostname `spil.eltonevald.dk` (*Rules → Redirect Rules*, template *Redirect from HTTP to HTTPS*).
 
-## Moving from the Pi
+## Moving from the desktop
 
 What moves is one SQLite file. The app is down from step 2 to step 6, about 15 minutes: do it when nobody is in the middle of a game.
 
@@ -63,24 +65,21 @@ What moves is one SQLite file. The app is down from step 2 to step 6, about 15 m
    docker compose -f docker-compose.prod.yml build
    ```
 
-2. On the Pi, stop the backend and copy the database out of its volume. After a clean stop the file is complete on its own.
+2. On the desktop (PowerShell, in `D:\dev\mogspar`), stop the backend and copy the database out of the volume `mogspar_mogspar_db`. After a clean stop the file is complete on its own.
 
    ```
-   cd <the repo on the Pi>
    docker compose -f docker-compose.prod.yml stop backend
-   docker volume ls | grep mogspar_db          # the volume's name, e.g. mogspar_mogspar_db
-   docker run --rm -v <that volume>:/data -v "$PWD":/out alpine \
-     sh -c 'ls -la /data && cp /data/mogspar.db /out/mogspar-moved.db'
+   docker run --rm -v mogspar_mogspar_db:/data -v D:/:/out alpine sh -c 'ls -la /data && cp /data/mogspar.db /out/mogspar-moved.db'
    ```
 
-   The `ls` must show no `mogspar.db-wal` file; if it does, the backend didn't stop cleanly: start and stop it again.
+   The `ls` must show no `mogspar.db-wal` or `mogspar.db-journal` next to `mogspar.db`; if it does, the backend didn't stop cleanly: start and stop it again.
 
-3. Copy it to the VPS (from the Pi, or via the desktop) and check it arrived unchanged; the two hashes must match:
+3. Copy it to the VPS and check it arrived unchanged; the two hashes must match:
 
    ```
-   scp mogspar-moved.db administrator@85.190.126.168:/tmp/
-   sha256sum mogspar-moved.db                   # on the Pi
-   sha256sum /tmp/mogspar-moved.db              # on the VPS
+   scp D:\mogspar-moved.db administrator@85.190.126.168:/tmp/
+   certutil -hashfile D:\mogspar-moved.db SHA256   # on the desktop
+   sha256sum /tmp/mogspar-moved.db                 # on the VPS
    ```
 
 4. On the VPS, keep a copy in the backups folder and put it in place as the database before the first start:
@@ -101,14 +100,14 @@ What moves is one SQLite file. The app is down from step 2 to step 6, about 15 m
 
 6. Open `https://spil.eltonevald.dk`: sign in, check the past games and the statistics are there, and that a new game can be created. On the VPS, `docker compose -f docker-compose.prod.yml logs backup` shows the first backup, written at start-up.
 
-7. Leave the Pi as it is (backend stopped) for a few weeks as the way back. Its certbot will start failing to renew once the DNS no longer points home; that is harmless. Then retire it with `docker compose -f docker-compose.prod.yml down` there, and remove the port forwarding of 80/443 on the home router.
+7. Leave the desktop's stack as it is (backend stopped, nginx and certbot up) for a few weeks as the way back. Its certbot will start failing to renew once the DNS no longer points home; that is harmless. Then retire it: `docker compose -f docker-compose.prod.yml down` in `D:\dev\mogspar`, and remove the port forwarding of 80/443 on the home router. Only after that may `D:\dev\mogspar` switch to this branch.
 
-## Rolling back to the Pi
+## Rolling back to the desktop
 
-Games played on the VPS after the cut-over are not on the Pi: copy the VPS's database back first (step 2–4 the other way) if they matter.
+Games played on the VPS after the cut-over are not on the desktop: copy the VPS's database back first (steps 2–4 the other way) if they matter.
 
 1. Cloudflare: remove the `spil` route from the `mogspar` tunnel, and add back the A record `spil` → the home IP.
-2. On the Pi: `docker compose -f docker-compose.prod.yml start backend`.
+2. On the desktop, with `D:\dev\mogspar` on `master` (or `git checkout desktop-hosting`): `docker compose -f docker-compose.prod.yml up -d`.
 3. On the VPS: `docker compose -f docker-compose.prod.yml stop`.
 
 ## Start, stop, update

@@ -87,6 +87,13 @@ docker compose logs frontend
 
 ---
 
+## Production
+
+Runs on a VPS behind a Cloudflare Tunnel with `docker-compose.prod.yml`, with
+nightly database backups. See [docs/hosting.md](docs/hosting.md).
+
+---
+
 ## Project structure
 
 ```
