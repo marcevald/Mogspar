@@ -5,7 +5,8 @@ import { api } from '../api'
 import Spinner from '../components/Spinner'
 import BottomNav from '../components/BottomNav'
 import { Dock, DockProvider, DockSlot } from '../components/Dock'
-import { IconBack, IconCards, IconChart, IconInfo, IconCheck } from '../components/Icons'
+import { IconBack, IconCards, IconChart, IconInfo, IconCheck, IconNext } from '../components/Icons'
+import SetupSteps from '../components/SetupSteps'
 import NoConnectionScreen from '../components/NoConnectionScreen'
 import { useUnreachable } from '../connection'
 
@@ -368,6 +369,82 @@ function LobbyView({ game, isGM, refresh, navigate }) {
     }
   }
 
+  // The game master sets up in steps (1, the game, was the New game screen); everyone
+  // else just sees the code and who has joined
+  const [step, setStep] = useState(2)
+  const enoughPlayers = game.players.length >= 2
+
+  function goTo(n) {
+    setErr('')
+    setStep(n)
+    document.querySelector('main.cont')?.scrollTo({ top: 0 })
+  }
+
+  function handleNext() {
+    if (!enoughPlayers) { setErr('Add at least one more player.'); return }
+    if (!dealerUsername) { setErr('Pick who deals first: tap ☆ next to their name.'); return }
+    goTo(3)
+  }
+
+  const variantName = variant === 'pirat_bridge' ? 'Pirat Bridge' : 'Møgspar'
+
+  if (isGM && step === 3) return (
+    <>
+      <div className="card">
+        <div className="clbl" style={{ textAlign: 'left' }}>Max cards per player</div>
+        <div className="bigstep">
+          <button className="sbtn lg" aria-label="Fewer cards" onClick={() => { setUserSet(true); setCustomMax(v => Math.max(1, v - 1)) }} disabled={customMax <= 1}>−</button>
+          <span className="bigstep-val" aria-live="polite">{customMax}</span>
+          <button className="sbtn lg" aria-label="More cards" onClick={() => { setUserSet(true); setCustomMax(v => Math.min(absoluteMax, v + 1)) }} disabled={customMax >= absoluteMax}>+</button>
+        </div>
+        <p className="txt-s" style={{ textAlign: 'center' }}>
+          {2 * customMax} rounds: {variant === 'pirat_bridge' ? `1→${customMax}→1` : `${customMax}→1→${customMax}`}
+          <br />
+          {customMax === absoluteMax
+            ? `The most ${game.players.length} players can get from one deck`
+            : `Up to ${absoluteMax} with ${game.players.length} players`}
+        </p>
+        {customMax !== absoluteMax && (
+          <button type="button" className="txt-lnk" style={{ display: 'block', margin: '6px auto 0', padding: 0 }}
+            onClick={() => { setUserSet(false); setCustomMax(absoluteMax) }}>
+            Use {absoluteMax}
+          </button>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="clbl" style={{ textAlign: 'left' }}>Game</div>
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
+          <span className="lora" style={{ fontSize: 20, fontWeight: 600 }}>{variantName}</span>
+          <button type="button" className="txt-lnk" style={{ padding: 0 }} onClick={handleSwitchVariant} disabled={switching}>
+            {switching ? 'Switching…' : `Switch to ${variant === 'pirat_bridge' ? 'Møgspar' : 'Pirat Bridge'}`}
+          </button>
+        </div>
+        <div className="txt-s">
+          {variant === 'pirat_bridge'
+            ? 'Make your bid: 10 + 2 × tricks · Miss: −2 per trick off'
+            : 'Make your bid: 10 + bid · Miss: −1 per trick off'}
+        </div>
+        <div className="clbl" style={{ textAlign: 'left', marginTop: 18 }}>Players</div>
+        <div className="txt-s" style={{ color: 'var(--text-primary)' }}>
+          {order.join(' · ')}
+        </div>
+        <div className="txt-s" style={{ marginTop: 2 }}>{dealerUsername} deals first</div>
+      </div>
+
+      <Dock label="Start the game" last>
+        <SetupSteps at={3} />
+        {err && <div className="dock-hint bad" role="alert">{err}</div>}
+        <div className="dock-row">
+          <button type="button" className="btns" onClick={() => goTo(2)} disabled={starting}>Back</button>
+          <button type="button" className="btnam" onClick={handleStart} disabled={starting}>
+            {starting ? 'Starting…' : 'Start game'}
+          </button>
+        </div>
+      </Dock>
+    </>
+  )
+
   const inGameUsernames = new Set(game.players.map(p => p.username))
   const trimmed = searchQuery.trim()
   const exactMatch = searchResults.some(r => r.username.toLowerCase() === trimmed.toLowerCase())
@@ -383,36 +460,6 @@ function LobbyView({ game, isGM, refresh, navigate }) {
           Copy code
         </button>
       </div>
-
-      {isGM && (
-        <div className="card">
-          <div className="clbl" style={{ textAlign: 'left' }}>Game</div>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
-            <span className="lora" style={{ fontSize: 20, fontWeight: 600 }}>{variant === 'pirat_bridge' ? 'Pirat Bridge' : 'Møgspar'}</span>
-            <button type="button" className="txt-lnk" style={{ padding: 0 }} onClick={handleSwitchVariant} disabled={switching}>
-              {switching ? 'Switching…' : `Switch to ${variant === 'pirat_bridge' ? 'Møgspar' : 'Pirat Bridge'}`}
-            </button>
-          </div>
-          <div className="txt-s">
-            {variant === 'pirat_bridge'
-              ? 'Correct: 10 + 2 × tricks · wrong: −2 per trick off'
-              : 'Correct: 10 + bid · wrong: −1 per trick off'}
-          </div>
-
-          <div className="clbl" style={{ textAlign: 'left', marginTop: 18 }}>Max cards per player</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <div className="stpr">
-              <button className="sbtn" aria-label="Fewer cards" onClick={() => { setUserSet(true); setCustomMax(v => Math.max(1, v - 1)) }} disabled={customMax <= 1}>−</button>
-              <span className="sval">{customMax}</span>
-              <button className="sbtn" aria-label="More cards" onClick={() => { setUserSet(true); setCustomMax(v => Math.min(absoluteMax, v + 1)) }} disabled={customMax >= absoluteMax}>+</button>
-            </div>
-            <span className="txt-s">
-              {2 * customMax} rounds: {variant === 'pirat_bridge' ? `1→${customMax}→1` : `${customMax}→1→${customMax}`}
-              {customMax === absoluteMax ? ' (default)' : ` · default ${absoluteMax}`}
-            </span>
-          </div>
-        </div>
-      )}
 
       {isGM && game.players.length < 26 && (
         <>
@@ -489,7 +536,7 @@ function LobbyView({ game, isGM, refresh, navigate }) {
                   <button className="sbtn" aria-label={isDealer ? `${username} is the dealer` : `Make ${username} the dealer`}
                     aria-pressed={isDealer}
                     style={isDealer ? { color: 'var(--amber)', borderColor: 'var(--amber)' } : undefined}
-                    onClick={() => setDealerUsername(isDealer ? null : username)}>
+                    onClick={() => { setErr(''); setDealerUsername(isDealer ? null : username) }}>
                     {isDealer ? '★' : '☆'}
                   </button>
                   <button className="sbtn" aria-label={`Move ${username} up`} onClick={() => move(i, -1)} disabled={i === 0}>↑</button>
@@ -524,16 +571,19 @@ function LobbyView({ game, isGM, refresh, navigate }) {
         </button>
       )}
 
-      <Dock label="Start the game" last>
+      <Dock label={isGM ? 'Set up the game' : 'Waiting to start'} last>
         {isGM ? (
           <>
+            <SetupSteps at={2} />
             <div className={`dock-hint ${err ? 'bad' : ''}`} role={err ? 'alert' : undefined}>
-              {err || (dealerUsername
+              {err || (!enoughPlayers
+                ? 'Add at least 2 players'
+                : dealerUsername
                 ? `${game.players.length} players · ${dealerUsername} deals first`
                 : 'Tap ☆ to pick who deals first')}
             </div>
-            <button className="btnam" onClick={handleStart} disabled={starting || game.players.length < 2}>
-              {starting ? 'Starting…' : 'Start game'}
+            <button className="btnp" onClick={handleNext}>
+              Next: cards <IconNext />
             </button>
           </>
         ) : (

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api } from '../api'
 import { IconBack, IconNext } from '../components/Icons'
+import SetupSteps from '../components/SetupSteps'
 
 // Between Home's "New game" and the lobby: which game is played is the first thing chosen,
 // so everyone in the lobby already sees it.
@@ -69,7 +70,7 @@ export default function NewGamePage() {
             <div className="vchoice-top">
               <h2 className="vchoice-name">{c.name}</h2>
               <span className="lcard-go">
-                {creating === c.variant ? 'Creating…' : <>Play <IconNext /></>}
+                {creating === c.variant ? 'Creating…' : <>Choose <IconNext /></>}
               </span>
             </div>
             <div className="rstrip vchoice-strip" aria-hidden="true">
@@ -81,10 +82,12 @@ export default function NewGamePage() {
             <p className="vchoice-line txt-s">{c.scoring}</p>
           </button>
         ))}
-        <p className="txt-s" style={{ textAlign: 'center', marginTop: 4 }}>
-          Next you add the players and pick who deals first.
-        </p>
       </main>
+
+      <section className="dock last" aria-label="Setting up a game">
+        <SetupSteps at={1} />
+        <div className="dock-hint">Next you add the players, then pick how many cards.</div>
+      </section>
     </div>
   )
 }

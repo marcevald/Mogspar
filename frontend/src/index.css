@@ -464,6 +464,19 @@
   .dock-hint.bad { color: var(--red-text); }
   .dock-hint.ok { color: var(--accent-text); }
 
+  /* Setting up a game: step N of 3, at the top of the dock */
+  .steps { display: flex; flex-direction: column; gap: 6px; }
+  .steps-bar { display: flex; gap: 4px; }
+  .steps-bar > span { flex: 1; height: 4px; border-radius: 2px; background: var(--track); }
+  .steps-bar > span.on { background: var(--accent); }
+  .steps-lbl { font-size: 12px; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .06em; }
+  .dock-row { display: flex; gap: 8px; }
+  .dock-row > .btns { flex: none; min-height: 56px; padding: 0 20px; }
+  .dock-row > .btnp, .dock-row > .btnam { flex: 1; }
+  /* The cards step: the number large, the stepper either side */
+  .bigstep { display: flex; align-items: center; justify-content: center; gap: 20px; margin: 8px 0 6px; }
+  .bigstep-val { font-family: 'Lora', serif; font-size: 56px; font-weight: 600; line-height: 1; min-width: 80px; text-align: center; }
+
   /* Number pad for bids */
   .numpad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
   .npk {
