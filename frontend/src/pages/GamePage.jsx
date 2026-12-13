@@ -333,6 +333,7 @@ function LobbyView({ game, isGM, refresh, navigate }) {
 
   async function handleRemovePlayer(player_id, username) {
     setOrder(o => o.filter(u => u !== username))
+    if (username === dealerUsername) setDealerUsername(null)
     setErr('')
     try {
       await api.games.removePlayer(game.code, player_id)
@@ -385,11 +386,8 @@ function LobbyView({ game, isGM, refresh, navigate }) {
     document.querySelector('main.cont')?.scrollTo({ top: 0 })
   }
 
-  function handleNext() {
-    if (!enoughPlayers) { setErr('Add at least one more player.'); return }
-    if (!dealerUsername) { setErr('Pick who deals first: tap ☆ next to their name.'); return }
-    goTo(3)
-  }
+  // Next stays disabled until then; the line above it says what's missing
+  const readyForCards = enoughPlayers && dealerUsername !== null
 
   const variantName = variant === 'pirat_bridge' ? 'Pirat Bridge' : 'Møgspar'
 
@@ -587,7 +585,7 @@ function LobbyView({ game, isGM, refresh, navigate }) {
                 ? `${game.players.length} players · ${dealerUsername} deals first`
                 : 'Tap ☆ to pick who deals first')}
             </div>
-            <button className="btnp" onClick={handleNext}>
+            <button className="btnp" onClick={() => goTo(3)} disabled={!readyForCards}>
               Next: cards <IconNext />
             </button>
           </>
