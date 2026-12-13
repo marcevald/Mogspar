@@ -14,7 +14,7 @@ No service publishes a port. Docker's published ports go around ufw, so keep it 
 | Inside the containers | On the VPS | Holds |
 |---|---|---|
 | `/app/data` | Docker volume `mogspar_mogspar_db` | `mogspar.db` (SQLite) |
-| `/backups` (backup service) | `/srv/mogspar/backups` | The nightly backups, shipped to Google Drive by rclone |
+| `/backups` (backup service) | `/srv/mogspar/backups` | The nightly backups, kept 30 days |
 
 The repo is cloned to `/srv/mogspar/app`. Every `docker compose` command below runs from there with `-f docker-compose.prod.yml`; to save typing, put `export COMPOSE_FILE=docker-compose.prod.yml` in `~/.bashrc` and drop the `-f`.
 
@@ -34,7 +34,7 @@ cd /srv/mogspar/app
 git checkout vps-cloudflare-tunnel   # until it is merged
 ```
 
-The backups folder belongs to uid 1000, which is both `administrator` on the VPS and `appuser` in the container (pinned in `backend/Dockerfile.prod`), so the backup service can write it and rclone can read it.
+The backups folder belongs to uid 1000, which is both `administrator` on the VPS and `appuser` in the container (pinned in `backend/Dockerfile.prod`), so the backup service can write it and `administrator` can read it.
 
 ## The `.env` file
 
@@ -130,63 +130,7 @@ Never run `docker compose down -v`: `-v` deletes the database volume.
 Two layers:
 
 1. **On the VPS.** The `backup` service runs `backend/scripts/backup_db.py` at start-up and then every 24 hours. It uses SQLite's online backup, so the copy is consistent while the app runs, checks it with `PRAGMA integrity_check`, and writes `mogspar-<UTC time>.db` to `/srv/mogspar/backups`. Backups older than `BACKUP_KEEP_DAYS` (30) are deleted; files not named `mogspar-*.db` are left alone. A backup by hand: `docker compose -f docker-compose.prod.yml restart backup`.
-2. **Off the VPS.** rclone copies that folder to Google Drive every night (below). Without it, losing the VPS loses the backups too.
-
-### Google Drive with rclone
-
-As of 2026-12-13, Kuverter's backups never reached Drive: its `gdrive` remote was never authorized (no token, so `rclone lsf gdrive:` fails with *empty token found*), it relied on rclone's shared client id that Google is retiring, and there was no cron job. These steps set up Møgspar's and fix Kuverter's in one go.
-
-**A Google OAuth client of your own** (once, for both apps). Its publishing status must be *In production*: in *Testing*, Google expires the refresh token after 7 days, and the backups stop silently a week later.
-
-1. <https://console.cloud.google.com>: create a project `VPS backups`.
-2. *APIs & Services → Library*: enable the **Google Drive API**.
-3. *Google Auth Platform → Branding*: app name `VPS backups`, your email as support and developer contact.
-4. *Audience*: user type *External*, then **Publish app** so the status is *In production*. No verification is needed for your own use; the sign-in shows *Google hasn't verified this app*, which you click through (*Advanced → Go to VPS backups*).
-5. *Clients → Create client*, type **Desktop app**, name `rclone`. Keep the client id and secret.
-
-**On the desktop**, install rclone (`winget install Rclone.Rclone`); it is only needed for the sign-in, because the VPS has no browser.
-
-**In Google Drive**, create a folder `mogspar-backups` and copy its id from the address (`…/folders/<id>`).
-
-**On the VPS:**
-
-1. Møgspar's remote:
-
-   ```
-   rclone config create mogspar drive scope=drive client_id=<id> client_secret=<secret> \
-     root_folder_id=<the mogspar-backups folder's id> config_is_local=false
-   ```
-
-   It prints an `rclone authorize "drive" "…"` command: run that on the desktop, sign in with your Google account in the browser that opens, and paste the result back on the VPS.
-
-2. Kuverter's existing remote, with the new client and a real token:
-
-   ```
-   rclone config update gdrive client_id=<id> client_secret=<secret>
-   rclone config reconnect gdrive:
-   ```
-
-   Answer *no* to auto config and do the same `rclone authorize` dance.
-
-3. Check both: `rclone lsf mogspar:` (empty at first) and `rclone lsf gdrive:` (the desktop's old Kuverter backups). Then a first copy by hand:
-
-   ```
-   rclone copy /srv/mogspar/backups mogspar: -v
-   rclone copy /srv/moneytracker/backups gdrive: -v
-   ```
-
-   Kuverter's `moneytracker-before-repair-2026-10-30.db` is root-only and gives one *permission denied*; `sudo chown 1654:1654` it or ignore the line.
-
-4. In `administrator`'s crontab (`crontab -e`), after both apps' nightly backups (Kuverter's at 08:19 UTC, Møgspar's at the container's start time):
-
-   ```
-   30 9 * * * rclone copy /srv/mogspar/backups mogspar: --log-file /home/administrator/rclone-mogspar.log --log-level NOTICE
-   35 9 * * * rclone copy /srv/moneytracker/backups gdrive: --log-file /home/administrator/rclone-kuverter.log --log-level NOTICE
-   ```
-
-`rclone copy` never deletes on Drive, so Drive keeps every backup even after the VPS prunes it.
-
-**Checking it works** (do it the day after, then now and then): `rclone lsf mogspar: | tail -3` shows yesterday's file, and the log files stay empty. An error there, especially `invalid_grant`, means the token is gone: redo `rclone config reconnect <remote>:`.
+2. **Off the VPS.** one.com's own daily backup of the whole VPS. It copies the disk, `/srv/mogspar/backups` included, so it holds consistent database copies even if its snapshot of the live database file itself catches a write half-done. Restore from it in one.com's control panel, then restore the newest `mogspar-*.db` as below.
 
 ### Restoring a backup
 
@@ -200,4 +144,3 @@ docker compose -f docker-compose.prod.yml start backend
 
 The `rm` matters: a `-wal` or `-journal` left over from the old database would be applied to the restored one and corrupt it.
 
-From Drive, first `rclone copy mogspar:<the backup>.db /srv/mogspar/backups/`.

@@ -68,7 +68,7 @@ services:
 
   # --------------------------------------------------------------------------
   # backup — a consistent copy of the SQLite database every night, into
-  # MOGSPAR_BACKUPS on the host; rclone on the host ships that folder to Google Drive.
+  # MOGSPAR_BACKUPS on the host; one.com's daily VPS backup takes it off the box.
   # --------------------------------------------------------------------------
   backup:
     image: mogspar-backend

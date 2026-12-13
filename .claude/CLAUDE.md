@@ -195,7 +195,7 @@ docker compose run --rm backend pytest -v   # run tests
 
 The one.com VPS (next to the Kuverter app), at `https://spil.eltonevald.dk`,
 behind a Cloudflare Tunnel; `docker-compose.prod.yml`, nightly SQLite backups
-shipped to Google Drive by rclone. Everything about it is in `docs/hosting.md`.
+on the VPS plus one.com's daily VPS backup. Everything about it is in `docs/hosting.md`.
 SQLite for now, PostgreSQL migration planned for later.
 
 Until the desktop's old stack is retired, it runs from `D:\dev\mogspar` and its
