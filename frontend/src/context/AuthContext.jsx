@@ -17,13 +17,18 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false))
   }, [])
 
-  const login = useCallback(async (username, password) => {
-    const { access_token } = await api.auth.login(username, password)
+  // For a login token that came from somewhere other than /auth/login, like a password reset
+  const loginWithToken = useCallback(async (access_token) => {
     localStorage.setItem('token', access_token)
     const me = await api.auth.me()
     setUser(me)
     return me
   }, [])
+
+  const login = useCallback(async (username, password) => {
+    const { access_token } = await api.auth.login(username, password)
+    return loginWithToken(access_token)
+  }, [loginWithToken])
 
   const logout = useCallback(() => {
     localStorage.removeItem('token')
@@ -38,7 +43,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, loginWithToken, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   )

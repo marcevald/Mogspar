@@ -5,6 +5,7 @@ import HomePage from './pages/HomePage'
 import GamePage from './pages/GamePage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import CheckEmailPage from './pages/CheckEmailPage'
+import ResetPasswordPage from './pages/ResetPasswordPage'
 import Spinner from './components/Spinner'
 import useWakeLock from './hooks/useWakeLock'
 
@@ -38,6 +39,7 @@ export default function App() {
         <Route path="/login" element={<RedirectIfAuthed><AuthPage /></RedirectIfAuthed>} />
         {/* Public, logged in or not: opened from the link in an email */}
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/" element={<RequireAuth><HomePage /></RequireAuth>} />
         <Route path="/game/:code" element={<RequireAuth><GamePage /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />

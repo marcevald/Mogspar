@@ -23,22 +23,29 @@ export default function AuthPage() {
           <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>The trick-taking game</p>
         </div>
 
-        {/* Tab toggle */}
-        <div className="tabs">
-          <button className={`tab ${tab === 'login' ? 'on' : ''}`} onClick={() => setTab('login')}>Sign in</button>
-          <button className={`tab ${tab === 'register' ? 'on' : ''}`} onClick={() => setTab('register')}>Register</button>
-        </div>
+        {tab === 'forgot'
+          ? <ForgotPasswordForm onBack={() => setTab('login')} />
+          : (
+            <>
+              {/* Tab toggle */}
+              <div className="tabs">
+                <button className={`tab ${tab === 'login' ? 'on' : ''}`} onClick={() => setTab('login')}>Sign in</button>
+                <button className={`tab ${tab === 'register' ? 'on' : ''}`} onClick={() => setTab('register')}>Register</button>
+              </div>
 
-        {tab === 'login'
-          ? <LoginForm login={login} navigate={navigate} />
-          : <RegisterForm login={login} navigate={navigate} inviteRequired={inviteRequired} />
+              {tab === 'login'
+                ? <LoginForm login={login} navigate={navigate} onForgot={() => setTab('forgot')} />
+                : <RegisterForm login={login} navigate={navigate} inviteRequired={inviteRequired} />
+              }
+            </>
+          )
         }
       </div>
     </div>
   )
 }
 
-function LoginForm({ login, navigate }) {
+function LoginForm({ login, navigate, onForgot }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -70,7 +77,58 @@ function LoginForm({ login, navigate }) {
       </div>
       {error && <p style={{ fontSize: 12, color: 'var(--red-text)', marginBottom: 10 }}>{error}</p>}
       <button type="submit" className="btnp" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</button>
+      <div style={{ textAlign: 'center', marginTop: 14 }}>
+        <button type="button" className="txt-lnk" onClick={onForgot}>Forgot password?</button>
+      </div>
     </form>
+  )
+}
+
+function ForgotPasswordForm({ onBack }) {
+  const [identifier, setIdentifier] = useState('')
+  const [sentReply, setSentReply] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      // The reply is the same whether or not an account matches
+      const { detail } = await api.auth.forgotPassword(identifier.trim())
+      setSentReply(detail)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <>
+      <p className="font-display" style={{ fontSize: 18, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 4 }}>
+        Forgot password?
+      </p>
+      {sentReply ? (
+        <div className="alt alto">{sentReply} The link works for 1 hour.</div>
+      ) : (
+        <form onSubmit={handleSubmit}>
+          <p className="txt-s" style={{ marginBottom: 12 }}>
+            Enter your username or email, and we will send a link to reset your password to your email.
+          </p>
+          <div className="fld">
+            <label>Username or email</label>
+            <input className="inp" value={identifier} onChange={e => setIdentifier(e.target.value)} autoComplete="username" required />
+          </div>
+          {error && <p style={{ fontSize: 12, color: 'var(--red-text)', marginBottom: 10 }}>{error}</p>}
+          <button type="submit" className="btnp" disabled={loading}>{loading ? 'Sending…' : 'Send reset link'}</button>
+        </form>
+      )}
+      <div style={{ textAlign: 'center', marginTop: 14 }}>
+        <button type="button" className="txt-lnk" onClick={onBack}>Back to sign in</button>
+      </div>
+    </>
   )
 }
 

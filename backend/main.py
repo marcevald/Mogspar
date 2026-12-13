@@ -20,6 +20,7 @@ _MIGRATIONS = [
     "ALTER TABLE games ADD COLUMN max_cards_override INTEGER",
     "ALTER TABLE games ADD COLUMN variant TEXT NOT NULL DEFAULT 'mogspar'",
     "ALTER TABLE users ADD COLUMN email_verified_at DATETIME",
+    "ALTER TABLE users ADD COLUMN password_changed_at DATETIME",
 ]
 
 

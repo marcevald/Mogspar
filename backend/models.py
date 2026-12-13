@@ -50,6 +50,8 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     # Set when the User opens a verify link sent to their email; null means not yet a Verified email
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set when the User resets their password; login tokens issued before it are refused
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
     player: Mapped[Optional["Player"]] = relationship(back_populates="user", uselist=False)

@@ -46,6 +46,9 @@ export const api = {
     me: () => request('GET', '/auth/me'),
     verifyEmail: (token) => request('POST', '/auth/verify-email', { token }, false),
     resendVerification: () => request('POST', '/auth/resend-verification'),
+    forgotPassword: (identifier) => request('POST', '/auth/forgot-password', { identifier }, false),
+    resetPassword: (token, new_password) =>
+      request('POST', '/auth/reset-password', { token, new_password }, false),
   },
 
   games: {

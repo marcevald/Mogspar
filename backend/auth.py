@@ -28,13 +28,22 @@ def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
 
 
-def create_access_token(data: dict) -> str:
+def create_access_token(data: dict, issued_at: datetime | None = None) -> str:
+    """A login token. `issued_at` (UTC) defaults to now; a reset passes its `password_changed_at`."""
+    issued_at = issued_at or datetime.now(timezone.utc)
     payload = data.copy()
-    expire = datetime.now(timezone.utc) + timedelta(
-        minutes=settings.access_token_expire_minutes
-    )
-    payload["exp"] = expire
+    payload["exp"] = issued_at + timedelta(minutes=settings.access_token_expire_minutes)
+    # Kept to the microsecond (not whole seconds, which PyJWT makes of a datetime), so a token
+    # from earlier in the same second as a password reset is still refused.
+    payload["iat"] = issued_at.timestamp()
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
+
+
+def _issued_before_password_change(payload: dict, user: User) -> bool:
+    if user.password_changed_at is None:
+        return False
+    changed_at = user.password_changed_at.replace(tzinfo=timezone.utc).timestamp()
+    return payload.get("iat", 0) < changed_at
 
 
 def get_logged_in_user(
@@ -62,6 +71,9 @@ def get_logged_in_user(
 
     user = db.query(User).filter(User.username == token_data.username).first()
     if user is None or not user.is_active:
+        raise credentials_exc
+    # A password reset signs out every token issued before it
+    if _issued_before_password_change(payload, user):
         raise credentials_exc
     return user
 
