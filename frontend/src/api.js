@@ -44,6 +44,7 @@ export const api = {
     },
 
     me: () => request('GET', '/auth/me'),
+    verifyEmail: (token) => request('POST', '/auth/verify-email', { token }, false),
   },
 
   games: {

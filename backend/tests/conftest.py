@@ -11,16 +11,25 @@ os.environ["SECRET_KEY"] = "test-secret-key-not-for-production"
 os.environ["ALLOWED_ORIGINS"] = "http://localhost:5173"
 os.environ["INVITE_CODE"] = "invite"
 os.environ["TESTING"] = "1"   # disables strict rate-limit caps in auth router
+os.environ["RESEND_API_KEY"] = ""   # never send real mail, whatever .env says
+os.environ["APP_BASE_URL"] = "https://mogspar.test"
+
+import re
+from dataclasses import dataclass
+from datetime import timedelta
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+import email_links
+import mail
 from main import app
 from database import engine
 
 # Tables in deletion order (children before parents)
-_TABLES = ("trick_results", "bids", "rounds", "game_players", "games", "players", "users")
+_TABLES = ("email_links", "trick_results", "bids", "rounds", "game_players", "games", "players", "users")
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +54,78 @@ def remove_test_db():
 def client():
     with TestClient(app) as c:
         yield c
+
+
+# ---------------------------------------------------------------------------
+# The fake mailbox
+# ---------------------------------------------------------------------------
+
+@dataclass
+class SentMail:
+    to: str
+    subject: str
+    body: str
+
+    @property
+    def link(self) -> str:
+        """The one link in the message, as the User would click it."""
+        found = re.findall(r"https?://\S+", self.body)
+        assert len(found) == 1, f"expected one link in the message, found {found}"
+        return found[0]
+
+    @property
+    def token(self) -> str:
+        return parse_qs(urlparse(self.link).query)["token"][0]
+
+
+class FakeMailbox:
+    """Stands in for `mail.send_email`: keeps every message instead of sending it.
+
+    Also owns the clock that one-time email links are checked against, so a test
+    can make a link expire with `advance_clock(hours=...)` instead of sleeping.
+    """
+
+    def __init__(self, monkeypatch):
+        self.messages: list[SentMail] = []
+        self._failing = False
+        self._clock_offset = timedelta()
+        monkeypatch.setattr(mail, "send_email", self._send)
+        real_now = email_links.now
+        monkeypatch.setattr(email_links, "now", lambda: real_now() + self._clock_offset)
+
+    def _send(self, to: str, subject: str, body: str) -> None:
+        if self._failing:
+            raise mail.MailError("The fake mailbox was told to fail")
+        self.messages.append(SentMail(to=to, subject=subject, body=body))
+
+    def sent_to(self, address: str) -> list[SentMail]:
+        return [m for m in self.messages if m.to == address]
+
+    def latest(self, to: str | None = None) -> SentMail:
+        """The newest message, optionally only among those sent to one address."""
+        messages = self.sent_to(to) if to else self.messages
+        assert messages, f"no mail was sent{f' to {to}' if to else ''}"
+        return messages[-1]
+
+    def latest_link(self, to: str | None = None) -> str:
+        return self.latest(to).link
+
+    def latest_token(self, to: str | None = None) -> str:
+        return self.latest(to).token
+
+    def fail_sending(self, failing: bool = True) -> None:
+        """Make every send raise `mail.MailError`, as a Resend outage would."""
+        self._failing = failing
+
+    def advance_clock(self, **delta) -> None:
+        """Move the email links' clock forward, e.g. `advance_clock(hours=49)`."""
+        self._clock_offset += timedelta(**delta)
+
+
+@pytest.fixture(autouse=True)
+def mailbox(monkeypatch):
+    """Every test gets a fresh fake mailbox; ask for it by name to read the mail."""
+    return FakeMailbox(monkeypatch)
 
 
 # ---------------------------------------------------------------------------

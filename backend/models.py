@@ -29,6 +29,11 @@ class GameVariant(str, PyEnum):
     pirat_bridge = "pirat_bridge"
 
 
+class EmailLinkPurpose(str, PyEnum):
+    verify = "verify"
+    reset = "reset"
+
+
 class RoundStatus(str, PyEnum):
     bidding = "bidding"
     playing = "playing"
@@ -43,9 +48,32 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Set when the User opens a verify link sent to their email; null means not yet a Verified email
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
     player: Mapped[Optional["Player"]] = relationship(back_populates="user", uselist=False)
+
+    @property
+    def email_verified(self) -> bool:
+        return self.email_verified_at is not None
+
+
+class EmailLink(Base):
+    """A one-time link mailed to a User (see `email_links.py`). Only a hash of its token is kept."""
+    __tablename__ = "email_links"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True, nullable=False)
+    purpose: Mapped[EmailLinkPurpose] = mapped_column(Enum(EmailLinkPurpose), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    # For an email change: the address the link was sent to, which replaces the User's when opened
+    new_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+
+    user: Mapped["User"] = relationship()
 
 
 class Player(Base):

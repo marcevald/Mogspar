@@ -1,0 +1,87 @@
+"""One-time email links: the verify link that proves a Verified email, and the reset link.
+
+A link carries a long random token; only its SHA-256 hash is stored. A link works while it is
+unused and unexpired, and sending a new link of a purpose makes the User's older unused links
+of that purpose stop working.
+"""
+
+import hashlib
+import secrets
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
+
+import mail
+from config import settings
+from models import EmailLink, EmailLinkPurpose, User
+
+VERIFY_LINK_LIFETIME = timedelta(hours=48)
+
+
+class InvalidLink(Exception):
+    """The link is unknown, already used or expired. The message is fit to show the User."""
+
+
+def now() -> datetime:
+    """The current time in UTC, naive like the other datetimes in the database.
+
+    The tests' fake mailbox moves this clock to make links expire.
+    """
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def _create(db: Session, user: User, purpose: EmailLinkPurpose, lifetime: timedelta,
+            new_email: str | None = None) -> str:
+    """Store a new link (superseding the User's older unused ones of this purpose); return its token."""
+    db.query(EmailLink).filter(
+        EmailLink.user_id == user.id,
+        EmailLink.purpose == purpose,
+        EmailLink.used_at.is_(None),
+    ).delete()
+    token = secrets.token_urlsafe(32)
+    db.add(EmailLink(
+        user_id=user.id,
+        purpose=purpose,
+        token_hash=_hash(token),
+        new_email=new_email,
+        expires_at=now() + lifetime,
+    ))
+    db.commit()
+    return token
+
+
+def use(db: Session, token: str, purpose: EmailLinkPurpose) -> EmailLink:
+    """Mark the link used and return it, or raise `InvalidLink`. The caller commits."""
+    link = db.query(EmailLink).filter(
+        EmailLink.token_hash == _hash(token),
+        EmailLink.purpose == purpose,
+    ).first()
+    if link is None:
+        raise InvalidLink("This link is not valid. Ask for a new one.")
+    if link.used_at is not None:
+        raise InvalidLink("This link has already been used. Ask for a new one.")
+    if link.expires_at <= now():
+        raise InvalidLink("This link has expired. Ask for a new one.")
+    link.used_at = now()
+    return link
+
+
+def send_verify_link(db: Session, user: User) -> None:
+    """Mail the User a new verify link. Raises `mail.MailError` if it can't be sent."""
+    token = _create(db, user, EmailLinkPurpose.verify, VERIFY_LINK_LIFETIME)
+    link = f"{settings.app_base_url}/verify-email?token={token}"
+    mail.send_email(
+        to=user.email,
+        subject="Confirm your email for Møgspar",
+        body=(
+            f"Hi {user.username},\n\n"
+            "Open this link to confirm that this is your email address:\n\n"
+            f"{link}\n\n"
+            f"The link works once and expires in {VERIFY_LINK_LIFETIME.total_seconds() / 3600:.0f} hours. "
+            "If you didn't sign up for Møgspar, you can ignore this email.\n"
+        ),
+    )

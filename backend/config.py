@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     # Optional invite code required to register. Empty string = open registration.
     invite_code: str = ""
 
+    # Mail. Without a Resend API key the backend writes each message to its log instead of sending it.
+    resend_api_key: str = ""
+    mail_from: str = "Møgspar <noreply@eltonevald.dk>"
+    # The origin that links in emails point at (the frontend), without a trailing slash
+    app_base_url: str = "http://localhost:5173"
+
     @property
     def origins_list(self) -> list[str]:
         return [o.strip() for o in self.allowed_origins.split(",")]

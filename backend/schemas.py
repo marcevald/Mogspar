@@ -1,7 +1,7 @@
 """Pydantic schemas — request bodies and response shapes."""
 
 from datetime import datetime
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from models import GameStatus, GameVariant, RoundStatus
 
@@ -39,9 +39,18 @@ class UserResponse(BaseModel):
     username: str
     email: str
     is_active: bool
+    email_verified: bool
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+
+
+class EmailVerified(BaseModel):
+    email_verified: bool = True
 
 
 class Token(BaseModel):

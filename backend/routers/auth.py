@@ -1,19 +1,23 @@
-"""Auth routes: register, login, and current-user."""
+"""Auth routes: register, login, current-user, and verifying an email."""
 
+import logging
 import os
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
+import email_links
+import mail
 from auth import create_access_token, get_current_user, hash_password, verify_password
 from config import settings
 from database import get_db
 from limiter import limiter
-from models import Player, User
-from schemas import AuthConfig, Token, UserCreate, UserResponse
+from models import EmailLinkPurpose, Player, User
+from schemas import AuthConfig, EmailVerified, Token, UserCreate, UserResponse, VerifyEmailRequest
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+logger = logging.getLogger("mogspar.auth")
 
 # In the test environment we raise the cap so the test suite never hits the limit.
 _TESTING = bool(os.environ.get("TESTING"))
@@ -53,6 +57,13 @@ def register(request: Request, body: UserCreate, db: Session = Depends(get_db)):
         db.add(Player(username=body.username, user_id=user.id))
 
     db.commit()
+
+    # Registration stands even if the mail can't go out: the User can ask for a new link.
+    try:
+        email_links.send_verify_link(db, user)
+    except mail.MailError:
+        logger.exception("Could not send the verify link to new User %s", user.username)
+
     token = create_access_token({"sub": user.username})
     return Token(access_token=token)
 
@@ -77,3 +88,18 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_current_user)):
     return current_user
+
+
+@router.post("/verify-email", response_model=EmailVerified)
+@limiter.limit(_LOGIN_LIMIT)
+def verify_email(request: Request, body: VerifyEmailRequest, db: Session = Depends(get_db)):
+    """Public — the link works in any browser, logged in or not: the token is the proof."""
+    try:
+        link = email_links.use(db, body.token, EmailLinkPurpose.verify)
+    except email_links.InvalidLink as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if link.user.email_verified_at is None:
+        link.user.email_verified_at = email_links.now()
+    db.commit()
+    return EmailVerified()

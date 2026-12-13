@@ -5,7 +5,7 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 ## Layout
 
 - React 18 + Vite + react-router 6, plain JavaScript (`.jsx`), no state library. In dev, Vite proxies `/api` to the backend container (`vite.config.js`); in production nginx serves the build and proxies `/api`.
-- `src/App.jsx`: three routes, `/login` (`AuthPage`), `/` (`HomePage`), `/game/:code` (`GamePage`), behind `RequireAuth` / `RedirectIfAuthed`. `useWakeLock` keeps the phone's screen on while signed in.
+- `src/App.jsx`: `/login` (`AuthPage`), `/` (`HomePage`), `/game/:code` (`GamePage`), behind `RequireAuth` / `RedirectIfAuthed`; and the public `/verify-email` (`VerifyEmailPage`), reachable logged in or not, which posts the link's token once and shows "Email confirmed" or the error. `useWakeLock` keeps the phone's screen on while signed in.
 - `src/api.js`: the only place that calls `fetch`. `api.auth`, `api.games`, `api.rounds`, `api.players`, `api.stats` mirror the backend's routers; a new endpoint gets a method here. Errors are thrown as `Error(detail)` with `.status`.
 - `src/context/AuthContext.jsx`: `useAuth()` gives `{ user, loading, login, logout }`. The JWT is in `localStorage` under `token`.
 - `src/pages/`: `AuthPage` (login / register tabs, invite code from `/auth/config`), `HomePage` (my games, join by code, the stats tab), `GamePage` (everything inside a game).
