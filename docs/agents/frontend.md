@@ -1,6 +1,6 @@
 # The frontend (`frontend/`)
 
-Where things are and how a change fits in. Rules a reviewer checks are in `CODING_STANDARDS.md`; the approved look of every screen is `docs/mogspar-mockups.html`.
+Where things are and how a change fits in. Rules a reviewer checks are in `CODING_STANDARDS.md`; the approved look of every screen is `docs/mogspar-mockups.html`, except Home, bidding, trick entry and Scores, which follow the thumb-first layout of December 2026 (header with a round strip, main action in a dock above the bottom nav, number pad for bids, a stepper on every trick row, the round-by-round table).
 
 ## Layout
 
@@ -9,11 +9,11 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 - `src/api.js`: the only place that calls `fetch`. `api.auth`, `api.games`, `api.rounds`, `api.players`, `api.stats`, `api.admin` mirror the backend's routers; a new endpoint gets a method here. Errors are thrown as `Error(detail)` with `.status`.
 - `src/context/AuthContext.jsx`: `useAuth()` gives `{ user, loading, login, loginWithToken, logout, refreshUser }` (`loginWithToken` for a token from elsewhere than `/auth/login`, like a password reset; `refreshUser` re-reads `/auth/me`). The JWT is in `localStorage` under `token`.
 - `src/pages/`: `AuthPage` (login / register tabs, invite code from `/auth/config`; "Forgot password?" under the login form links to `/forgot-password`), `HomePage` (my games, join by code, the stats tab, and the profile tab: the email with a "Change" link that opens `ChangeEmailForm`, and the pending address while it waits for its link; its `usePolling` refresh also re-reads `/auth/me` while there is one), `GamePage` (everything inside a game), `CheckEmailPage` (above).
-- `src/components/`: `ChangeEmailForm` (a new email → `api.auth.changeEmail`, then `refreshUser`; used by `CheckEmailPage` and `HomePage`), `PageHeader` (the ♠ Møgspar heading of the screens outside the app, with an optional tagline), `StepperRow` (the seat row with a +/− stepper, shared by bidding and trick entry), `StatsView` (leaderboard, personal and scoped stats), `Spinner`.
+- `src/components/`: `ChangeEmailForm` (a new email → `api.auth.changeEmail`, then `refreshUser`; used by `CheckEmailPage` and `HomePage`), `PageHeader` (the ♠ Møgspar heading of the screens outside the app, with an optional tagline), `BottomNav` (the tab bar of Home and of a game), `Dock` (`DockProvider` / `DockSlot` / `Dock`: a view deep in `GamePage` renders `<Dock>` and it shows in the slot between the scrolling content and the nav), `Icons` (the line icons), `StatsView` (leaderboard, personal and scoped stats), `Spinner`.
 
 ## GamePage
 
-- One file, one section per view: `LobbyView`, `RoundTab` → `StartRoundView` / `BiddingGMView` / `BiddingPlayerView` / `TrickEntryView` / `PlayingPlayerView` / `FinishGameView`, then `GameOverView`, `AbandonedView`, `ScoresTab`, `GameInfoTab`. The bottom nav switches Round / Scores / Game.
+- One file, one section per view: `LobbyView`, `RoundTab` → `StartRoundView` / `BiddingGMView` / `BiddingPlayerView` / `TrickEntryView` / `PlayingPlayerView` / `FinishGameView`, then `GameOverView`, `AbandonedView`, `ScoresTab`, `GameInfoTab`, with `Standings` shared by the Scores tab, game over, a paused game and between rounds. The bottom nav switches Round / Scores / Game; a lobby or a paused game has no nav, and its dock (Start game, Resume game) sits at the bottom instead. The Scores tab's round-by-round table reads the scoreboard's `rounds` (each finished round's bids, tricks and stored scores).
 - `refresh()` loads the game, the scoreboard and the active round (the one after the last finished round); every view calls `refresh` after a change instead of updating state itself.
 - The game master sees the GM views (`isGM = game.game_master_id === user.id`); everyone else sees read-only views of the same state.
 - The rule helpers at the top (`maxCards`, `cardsForRound`, `totalRounds`, `biddingOrder`) mirror the backend; the backend is the authority (`docs/agents/backend.md`, Game rules).
@@ -24,6 +24,7 @@ There are no WebSockets: pages poll. `GamePage` refreshes every 2.5 s while visi
 
 ## Styling
 
-- Mobile first. Components use the short class names in `src/index.css` (`screen`, `cont`, `card`, `btns`, `bdg`, `alt altw` / `alto` / `alti` for alerts, `brow`, `bnav`, …), which follow the mockup, plus a little inline `style` for one-off spacing. Tailwind is loaded but hardly used.
-- Colours are the CSS variables at the top of `index.css` (`--accent` teal, `--amber` for GM and warnings, `--red-text` for errors), redefined for `prefers-color-scheme: dark`. Fonts: Lora for display and numbers (`font-display`), DM Sans for text.
+- Mobile first. Components use the short class names in `src/index.css` (`screen`, `cont`, `card`, `btns`, `bdg`, `alt altw` / `alto` / `alti` / `altr` for alerts, `brow`, `bnav`, `gbar` and `rstrip` for the game header, `dock`, `numpad` / `npk`, `tkrow`, `hero`, `rtable`, …), plus a little inline `style` for one-off spacing. Tailwind is loaded but hardly used.
+- `screen app` makes a screen exactly the phone's height: only `cont` scrolls, so the header, the dock and the nav stay put. Anything a thumb taps is at least 44 px (`sbtn`, `ibtn`, `nit`); inputs are 16 px text, or iOS zooms in on them. The header and nav pad for the notch and home bar with `env(safe-area-inset-*)` (`viewport-fit=cover` in `index.html`).
+- Colours are the CSS variables at the top of `index.css` (`--accent` teal, `--amber` for GM and warnings, `--red-text` for errors), redefined for `prefers-color-scheme: dark`. Filled buttons use `--accent-strong` / `--amber-strong` with `--on-accent` / `--on-amber` text, dark enough for white text in light mode. Fonts: Lora for display and numbers (`font-display`), DM Sans for text.
 - UI text is English.

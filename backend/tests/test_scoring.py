@@ -336,6 +336,40 @@ def test_scoreboard_accumulates_across_rounds(client):
     assert scores["alice"]["rounds_played"] == 2
 
 
+def test_scoreboard_lists_finished_rounds(client):
+    """The scoreboard carries each finished round's bids, tricks and stored scores, in
+    round order, for the round-by-round table; a round still being played isn't in it."""
+    code, (alice, bob) = make_active_game(client, "alice", "bob")
+
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=alice)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=bob)
+    client.post(f"/games/{code}/rounds/1/results", headers=alice, json={
+        "results": [
+            {"username": "alice", "tricks_won": 1},
+            {"username": "bob",   "tricks_won": 2},
+        ]
+    })
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 2}, headers=alice)
+    client.post(f"/games/{code}/rounds/2/bid", json={"bid": 0}, headers=alice)
+
+    resp = client.get(f"/games/{code}/score", headers=bob)
+    assert resp.status_code == 200
+    rounds = resp.json()["rounds"]
+    assert len(rounds) == 1
+    assert rounds[0]["round_number"] == 1
+    assert rounds[0]["cards_per_player"] == 3
+    results = {r["username"]: r for r in rounds[0]["results"]}
+    assert results["alice"] == {"username": "alice", "seat_index": 0, "bid": 1, "tricks_won": 1, "score": 11}
+    assert results["bob"] == {"username": "bob", "seat_index": 1, "bid": 1, "tricks_won": 2, "score": -1}
+
+
+def test_scoreboard_has_no_rounds_before_the_first_is_finished(client):
+    code, (alice, bob) = make_active_game(client, "alice", "bob")
+    resp = client.get(f"/games/{code}/score", headers=alice)
+    assert resp.json()["rounds"] == []
+
+
 def test_scoreboard_requires_player(client):
     eve = register_and_login(client, "eve", "eve@example.com")
     code, alice, bob = _setup_playing_round(client, cards=3)

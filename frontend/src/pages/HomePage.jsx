@@ -5,14 +5,21 @@ import { api } from '../api'
 import Spinner from '../components/Spinner'
 import StatsView from '../components/StatsView'
 import ChangeEmailForm from '../components/ChangeEmailForm'
+import BottomNav from '../components/BottomNav'
+import { IconCards, IconChart, IconUser, IconNext, IconPlus } from '../components/Icons'
 import usePolling from '../hooks/usePolling'
+
+const NAV = [
+  { key: 'home', label: 'Games', icon: <IconCards /> },
+  { key: 'stats', label: 'Stats', icon: <IconChart /> },
+  { key: 'profile', label: 'Profile', icon: <IconUser /> },
+]
 
 export default function HomePage() {
   const { user, logout, refreshUser } = useAuth()
   const navigate = useNavigate()
   const [games, setGames] = useState([])
   const [loading, setLoading] = useState(true)
-  const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState('home')
   const [changingEmail, setChangingEmail] = useState(false)
   useEffect(() => {
@@ -26,81 +33,66 @@ export default function HomePage() {
     api.games.list().then(setGames).catch(() => {})
   }, 10000, 60000)
 
-  const activeGames = games.filter(g => g.status === 'lobby' || g.status === 'active' || g.status === 'abandoned')
+  const liveGames = games.filter(g => g.status === 'active')
+  const waitingGames = games.filter(g => g.status === 'lobby' || g.status === 'abandoned')
   const pastGames = games.filter(g => g.status === 'finished')
-
-  async function handleCreate() {
-    setCreating(true)
-    try {
-      const game = await api.games.create()
-      navigate(`/game/${game.code}`)
-    } catch {
-      setCreating(false)
-    }
-  }
+  const open = code => navigate(`/game/${code}`)
 
   const initial = user?.username?.[0]?.toUpperCase() ?? '?'
 
   return (
-    <div className="screen">
-      {/* Header */}
-      <div className="ahead">
+    <div className="screen app">
+      <header className="ahead">
         <div>
-          <div className="atitle">♠ Møgspar</div>
+          <h1 className="atitle">♠ Møgspar</h1>
           <div className="asub">Good {greeting()}, {user?.username}</div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {tab === 'home' && (
-            <button className="btns" style={{ width: 'auto' }} onClick={handleCreate} disabled={creating}>
-              {creating ? '…' : '+ New game'}
-            </button>
-          )}
-          <div className="av" style={{ cursor: 'pointer' }} onClick={() => setTab(tab === 'home' ? 'profile' : 'home')}>
-            {initial}
-          </div>
-        </div>
-      </div>
+        <button type="button" className="av" aria-label="Your profile" onClick={() => setTab('profile')}>
+          {initial}
+        </button>
+      </header>
 
-      {/* Content */}
-      <div className="cont">
+      <main className="cont">
         {tab === 'home' && (
-          <>
+          loading ? (
+            <Spinner className="mt-8" />
+          ) : (
+            <>
+              {liveGames.length > 0 && (
+                <>
+                  <h2 className="slbl">Playing now</h2>
+                  {liveGames.map(game => <LiveGameCard key={game.id} game={game} onOpen={() => open(game.code)} />)}
+                </>
+              )}
 
-            {loading ? (
-              <Spinner className="mt-8" />
-            ) : (
-              <>
-                {activeGames.length > 0 && (
-                  <>
-                    <div className="slbl">Active games</div>
-                    <div className="csect">
-                      {activeGames.map(game => (
-                        <GameCard key={game.id} game={game} onClick={() => navigate(`/game/${game.code}`)} />
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                {pastGames.length > 0 && (
-                  <>
-                    <div className="slbl">Past games</div>
-                    <div className="csect">
-                      {pastGames.map(game => (
-                        <GameCard key={game.id} game={game} onClick={() => navigate(`/game/${game.code}`)} />
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                {games.length === 0 && (
-                  <div className="card" style={{ textAlign: 'center', padding: '32px 14px' }}>
-                    <div style={{ fontSize: 32, marginBottom: 8 }}>♠</div>
-                    <p style={{ fontSize: 14, color: 'var(--text-secondary)' }}>No games yet. Create one or join with a code.</p>
+              {waitingGames.length > 0 && (
+                <>
+                  <h2 className="slbl">Waiting to start</h2>
+                  <div className="csect">
+                    {waitingGames.map(game => <GameRow key={game.id} game={game} onOpen={() => open(game.code)} />)}
                   </div>
-                )}
-              </>
-            )}
-          </>
+                </>
+              )}
+
+              {pastGames.length > 0 && (
+                <>
+                  <h2 className="slbl">Past games</h2>
+                  <div className="csect">
+                    {pastGames.map(game => <GameRow key={game.id} game={game} onOpen={() => open(game.code)} />)}
+                  </div>
+                </>
+              )}
+
+              {games.length === 0 && (
+                <div className="card" style={{ textAlign: 'center', padding: '32px 16px' }}>
+                  <div className="lora" style={{ fontSize: 36, marginBottom: 8 }}>♠</div>
+                  <p style={{ fontSize: 15, color: 'var(--text-secondary)' }}>
+                    No games yet. Start one below, or join with a code.
+                  </p>
+                </div>
+              )}
+            </>
+          )
         )}
 
         {tab === 'stats' && <StatsView />}
@@ -108,9 +100,9 @@ export default function HomePage() {
         {tab === 'profile' && (
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-              <div className="av" style={{ width: 48, height: 48, fontSize: 20 }}>{initial}</div>
+              <div className="av" style={{ width: 52, height: 52, fontSize: 22 }}>{initial}</div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 500 }}>{user?.username}</div>
+                <div style={{ fontSize: 17, fontWeight: 600 }}>{user?.username}</div>
                 <div className="txt-s" style={{ overflowWrap: 'anywhere' }}>
                   {user?.email}
                   {!changingEmail && (
@@ -143,44 +135,128 @@ export default function HomePage() {
             <button className="btns" style={{ width: '100%' }} onClick={logout}>Sign out</button>
           </div>
         )}
-      </div>
+      </main>
 
-      {/* Bottom nav */}
-      <div className="bnav">
-        <button className={`nit ${tab === 'home' ? 'on' : ''}`} onClick={() => setTab('home')}>
-          <span className="nico">⌂</span>Home
-        </button>
-        <button className={`nit ${tab === 'stats' ? 'on' : ''}`} onClick={() => setTab('stats')}>
-          <span className="nico">◉</span>Stats
-        </button>
-        <button className={`nit ${tab === 'profile' ? 'on' : ''}`} onClick={() => setTab('profile')}>
-          <span className="nico">◯</span>Profile
-        </button>
-      </div>
+      {tab === 'home' && <StartOrJoin onOpen={open} />}
+
+      <BottomNav label="Main" items={NAV} active={tab} onChange={setTab} />
     </div>
   )
 }
 
-function GameCard({ game, onClick }) {
-  const badge = game.status === 'active'
-    ? <span className="bdg bl">● Live</span>
-    : game.status === 'lobby'
+// The dock on Home: join a game by its code, or start a new one
+function StartOrJoin({ onOpen }) {
+  const [code, setCode] = useState('')
+  const [joining, setJoining] = useState(false)
+  const [creating, setCreating] = useState(false)
+  const [err, setErr] = useState('')
+
+  async function handleJoin(e) {
+    e.preventDefault()
+    const wanted = code.trim().toUpperCase()
+    if (!wanted) return
+    setErr('')
+    setJoining(true)
+    try {
+      await api.games.join(wanted)
+      onOpen(wanted)
+    } catch (e) {
+      // Already in the game: just open it
+      if (e.status === 400 && e.message === 'Already in this game') onOpen(wanted)
+      else setErr(e.message)
+      setJoining(false)
+    }
+  }
+
+  async function handleCreate() {
+    setErr('')
+    setCreating(true)
+    try {
+      const game = await api.games.create()
+      onOpen(game.code)
+    } catch (e) {
+      setErr(e.message)
+      setCreating(false)
+    }
+  }
+
+  return (
+    <section className="dock" aria-label="Start or join a game">
+      <form className="row" onSubmit={handleJoin}>
+        <label htmlFor="join-code" className="sr-only">Game code</label>
+        <input
+          id="join-code"
+          className="inp"
+          style={{ flex: 1, minWidth: 0, minHeight: 52 }}
+          placeholder="Game code"
+          value={code}
+          onChange={e => setCode(e.target.value)}
+          autoCapitalize="characters"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+        />
+        <button type="submit" className="btns" style={{ flex: 'none', minHeight: 52, padding: '0 20px' }} disabled={joining || !code.trim()}>
+          {joining ? '…' : 'Join'}
+        </button>
+      </form>
+      {err && <div className="dock-hint bad" role="alert">{err}</div>}
+      <button type="button" className="btnp" onClick={handleCreate} disabled={creating}>
+        <IconPlus />
+        {creating ? 'Creating…' : 'New game'}
+      </button>
+    </section>
+  )
+}
+
+function LiveGameCard({ game, onOpen }) {
+  return (
+    <button type="button" className="lcard" onClick={onOpen}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <span className="lora" style={{ fontSize: 24, fontWeight: 600, letterSpacing: 1 }}>{game.code}</span>
+        <span className="bdg bl"><span className="dot" />Live</span>
+      </div>
+      <div style={{ fontSize: 15, color: 'var(--text-secondary)', marginTop: 4 }}>
+        {game.players.length} player{game.players.length !== 1 ? 's' : ''} · {variantLabel(game)}
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 }}>
+        <span className="avs" aria-hidden="true">
+          {game.players.slice(0, 6).map(p => (
+            <span key={p.seat_index} className="av">{p.username[0].toUpperCase()}</span>
+          ))}
+        </span>
+        <span className="lcard-go">Open game <IconNext /></span>
+      </div>
+    </button>
+  )
+}
+
+function GameRow({ game, onOpen }) {
+  const badge = game.status === 'lobby'
     ? <span className="bdg bo">Lobby</span>
     : game.status === 'abandoned'
     ? <span className="bdg bo">Paused</span>
     : <span className="bdg bg">Finished</span>
 
-  const variantLabel = game.variant === 'pirat_bridge' ? 'Pirat Bridge' : 'Møgspar'
-
   return (
-    <div className="prow" style={{ cursor: 'pointer', justifyContent: 'space-between' }} onClick={onClick}>
-      <div>
+    <button type="button" className="prow" onClick={onOpen}>
+      <div style={{ flex: 1, minWidth: 0 }}>
         <div className="gccode">{game.code}</div>
-        <div className="txt-s" style={{ marginTop: 3 }}>{game.players.length} players · {variantLabel}</div>
+        <div className="txt-s" style={{ marginTop: 2 }}>
+          {shortDate(game.created_at)} · {game.players.length} player{game.players.length !== 1 ? 's' : ''} · {variantLabel(game)}
+        </div>
       </div>
       {badge}
-    </div>
+    </button>
   )
+}
+
+function variantLabel(game) {
+  return game.variant === 'pirat_bridge' ? 'Pirat Bridge' : 'Møgspar'
+}
+
+function shortDate(iso) {
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
 function greeting() {

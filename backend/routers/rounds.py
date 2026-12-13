@@ -361,6 +361,11 @@ def get_results(
     if round_.status != RoundStatus.finished:
         raise HTTPException(status_code=400, detail="Results not yet available")
 
+    return _round_results(game, round_)
+
+
+def _round_results(game: Game, round_: Round) -> RoundResultsResponse:
+    """A finished round's bids, tricks and stored scores, by seat."""
     bid_by_player_id = {b.player_id: b.bid for b in round_.bids}
     gp_by_player_id = {gp.player_id: gp for gp in game.players}
 
@@ -409,10 +414,15 @@ def get_scoreboard(
         )
         for pid in totals
     ]
+    finished_rounds = sorted(
+        (r for r in game.rounds if r.status == RoundStatus.finished),
+        key=lambda r: r.round_number,
+    )
     return ScoreboardResponse(
         game_code=game.code,
         status=game.status,
         scores=sorted(entries, key=lambda e: e.seat_index),
+        rounds=[_round_results(game, r) for r in finished_rounds],
     )
 
 

@@ -322,3 +322,5 @@ class ScoreboardResponse(BaseModel):
     game_code: str
     status: GameStatus
     scores: list[ScoreEntry]
+    # Finished rounds in round order, for the round-by-round table
+    rounds: list[RoundResultsResponse]
