@@ -10,7 +10,7 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 - `routers/`: one module per area, each an `APIRouter` with its prefix. In production nginx strips `/api`, so `/api/games/X` reaches `/games/X`.
 - `mail.py`: `send_email(to, subject, body)` sends one plain-text message to one address through Resend's HTTP API (`httpx`, no SDK), or with no `RESEND_API_KEY` writes it, link included, to the log as a warning. Raises `MailError` when Resend fails. Callers call it as `mail.send_email` so the tests' fake mailbox can replace it.
 - `email_links.py`: one-time email links. `send_verify_link(db, user)` stores a new `verify` link (48 hours) and mails `{APP_BASE_URL}/verify-email?token=…`; `use(db, token, purpose)` marks a link used or raises `InvalidLink` with a message for the User. `now()` is the clock links are checked against (the fake mailbox moves it).
-- `scripts/`: one-off and service scripts run inside the container (`python -m scripts.<name>`): `recompute_scores.py` (re-scores stored results after a formula fix), `backup_db.py` (the nightly backup service).
+- `scripts/`: one-off and service scripts run inside the container (`python -m scripts.<name>`): `recompute_scores.py` (re-scores stored results after a formula fix), `backup_db.py` (the nightly backup service), `set_verified_email.py USERNAME EMAIL` (sets a User's email, lowercased, and marks it a Verified email, for a User who can't receive mail; refuses an unknown username or an email another User has).
 
 ## The model
 
