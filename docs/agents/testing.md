@@ -4,7 +4,7 @@ Backend tests only; the frontend has none. Run them all, inside Docker, with `do
 
 ## The seam
 
-- Tests go through the HTTP API with FastAPI's `TestClient` (the `client` fixture), not by calling router functions or touching the ORM. The exception is code that isn't an endpoint, such as `scripts/backup_db.py` (`test_backup.py`) and the start-up check (`test_startup_check.py`, which puts rules-breaking Users straight into the test database).
+- Tests go through the HTTP API with FastAPI's `TestClient` (the `client` fixture), not by calling router functions or touching the ORM. The exception is code that isn't an endpoint, such as `scripts/backup_db.py` (`test_backup.py`), `scripts/set_verified_email.py` (`test_set_verified_email.py`, which calls `main` and checks the result through the API) and the start-up check (`test_startup_check.py`, which puts rules-breaking Users straight into the test database).
 - `conftest.py` sets the environment before the app is imported: a SQLite file `test_mogspar.db`, a test `SECRET_KEY`, `INVITE_CODE=invite`, `TESTING=1` (raises the auth rate limits), an empty `RESEND_API_KEY` and `APP_BASE_URL=https://mogspar.test`. The autouse `clean_db` fixture wipes every table after each test; a test file that doesn't use the app's database overrides it with a no-op fixture of the same name.
 
 ## The fake mailbox (`conftest.py`)
@@ -25,7 +25,7 @@ The autouse `mailbox` fixture replaces `mail.send_email` with a `FakeMailbox` th
 
 ## Where a test goes
 
-One file per area: `test_auth.py`, `test_games.py` (create, join, list), `test_lobby.py` (GM lobby actions), `test_bidding.py` (rounds, bids, the forbidden bid), `test_scoring.py` (results and scores, both variants), `test_stats.py`, `test_players.py`, `test_health.py`, `test_backup.py`, `test_startup_check.py`, `test_verify_email.py` (verify links), `test_password_reset.py` (forgot password, reset links, tokens issued before a reset), `test_mail.py` (the mail module on its own).
+One file per area: `test_auth.py`, `test_games.py` (create, join, list), `test_lobby.py` (GM lobby actions), `test_bidding.py` (rounds, bids, the forbidden bid), `test_scoring.py` (results and scores, both variants), `test_stats.py`, `test_players.py`, `test_health.py`, `test_backup.py`, `test_set_verified_email.py`, `test_startup_check.py`, `test_verify_email.py` (verify links), `test_password_reset.py` (forgot password, reset links, tokens issued before a reset), `test_mail.py` (the mail module on its own).
 
 ## Checking by hand
 
