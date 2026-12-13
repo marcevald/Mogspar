@@ -1,6 +1,7 @@
 FROM python:3.12-slim
 
-RUN useradd --create-home appuser
+# uid 1000 is pinned: the host's backups folder is owned by it (docs/hosting.md)
+RUN useradd --create-home --uid 1000 appuser
 
 WORKDIR /app
 
@@ -16,5 +17,9 @@ USER appuser
 
 EXPOSE 8000
 
-# Production: no --reload, 2 workers
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+# Production: no --reload, 2 workers.
+# --proxy-headers takes the client address from X-Forwarded-For, which nginx sets to the visitor's
+# real address, so rate limiting is per visitor. Trusting any proxy is safe because the backend
+# publishes no port in production: only nginx on the Compose network reaches it.
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]
