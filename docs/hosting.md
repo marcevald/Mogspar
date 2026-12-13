@@ -44,6 +44,9 @@ Copy `.env.production.example` to `.env` and fill it in (`chmod 600 .env`).
 - `INVITE_CODE`: same as on the desktop.
 - `CLOUDFLARE_TUNNEL_TOKEN`: from the next section.
 - `MOGSPAR_BACKUPS=/srv/mogspar/backups`
+- `RESEND_API_KEY`: from *Email (Resend)* below. Left empty, no mail is sent: the backend writes each message, link included, to its log.
+- `MAIL_FROM=Møgspar <noreply@eltonevald.dk>`: the sender of every email; its domain must be verified in Resend.
+- `APP_BASE_URL=https://spil.eltonevald.dk`: the links in the emails start with it. No trailing slash.
 
 ## The Cloudflare Tunnel
 
@@ -53,6 +56,26 @@ Møgspar gets its own tunnel, separate from Kuverter's, so the two Compose proje
 2. On *Install and run a connector*, pick Docker and copy the token at the end of the command into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`. Don't run the command.
 3. **Don't add the public hostname yet.** `spil.eltonevald.dk` still has a DNS record pointing at the home IP, and Cloudflare won't add the hostname while it exists. That is the cut-over step below.
 4. Plain HTTP must go to HTTPS: if *SSL/TLS → Edge Certificates → Always Use HTTPS* is on for the zone, nothing to do. Otherwise add a redirect rule for hostname `spil.eltonevald.dk` (*Rules → Redirect Rules*, template *Redirect from HTTP to HTTPS*).
+
+## Email (Resend)
+
+The backend mails two kinds of link: a verify link (after registering, or when a User asks for a new one) and a password-reset link. It sends them through Resend's HTTP API (`backend/mail.py`), so the VPS needs no mail server and opens no port.
+
+Switching it on, once:
+
+1. **The account.** Sign up at resend.com; the free tier is plenty for a handful of Users.
+2. **The domain.** In Resend, add the domain `eltonevald.dk`. Resend then lists the DNS records it needs (for DKIM, SPF and the bounce address; MX and TXT records on names of its own, such as `resend._domainkey`). In the Cloudflare dashboard, *DNS → Records* for `eltonevald.dk`, add each one exactly as Resend gives it: type, name, value, and the priority for the MX record. They must be *DNS only* (grey cloud), not proxied. Don't change or delete any existing record. Back in Resend, start the check of the records; the domain shows as verified once Cloudflare serves them, usually within minutes.
+3. **The API key.** In Resend, create an API key with sending access only (limited to `eltonevald.dk` if it offers that). Resend shows the key once: put it straight into the VPS's `.env` as `RESEND_API_KEY`, and set `MAIL_FROM` and `APP_BASE_URL` as in *The `.env` file*. The key is a secret: never in git, never in a chat.
+4. **A check by hand**, before the live app depends on it. On the desktop, put the same key in `D:\dev\mogspar\.env` (keep `APP_BASE_URL=http://localhost:5173` there), start the dev stack with `docker compose up`, and register a new User at `http://localhost:5173` with your own email address. The verify mail must arrive from `MAIL_FROM` (look in spam too), and its link must open the dev app and confirm the email; *Forgot password?* on the login screen must bring a reset mail the same way. Resend's dashboard lists each email it sent and whether it was delivered. If nothing arrives, `docker compose logs backend` shows why (`Could not send the verify link …` or `Could not send the reset link …`, followed by Resend's refusal; `Mail not sent (no RESEND_API_KEY)` means the key didn't reach the backend). Afterwards empty `RESEND_API_KEY` in the desktop's `.env` again, so development never sends real mail.
+5. **Going live.** Update as in *Start, stop, update*, **outside game nights**: from the first request after the update, every existing User sees *Check your email* instead of the app and can do nothing else until they have tapped *Resend the link* and opened the mail. That takes each person a minute, but not in the middle of a round. Then do it yourself on `https://spil.eltonevald.dk`: the mail's link must start with `https://spil.eltonevald.dk`, and opening it lets you in. Tell the others before the next game night.
+
+A User who can't receive mail at their address can't open a verify link. Set their email and mark it verified by hand:
+
+```
+docker compose -f docker-compose.prod.yml exec backend python -m scripts.set_verified_email USERNAME EMAIL
+```
+
+It stores the email in lowercase, and refuses, changing nothing, an unknown username, something that isn't an email, and an email another User already has.
 
 ## Moving from the desktop
 
@@ -123,6 +146,36 @@ docker compose -f docker-compose.prod.yml down                        # remove t
 ```
 
 Never run `docker compose down -v`: `-v` deletes the database volume.
+
+### If the backend won't start: the start-up check
+
+Before it touches the database, the backend checks that the Users follow two rules login relies on: every email is in lowercase, and no username contains `@`. If any User breaks one, it refuses to start, so the update ends with the backend not healthy and the site is down. The check only reads, and it runs before the migrations, so the database is still exactly as it was. The log says which rule failed and for which usernames:
+
+```
+docker compose -f docker-compose.prod.yml logs backend | grep "Start-up check failed"
+```
+
+Fix the rows by hand, then start again:
+
+1. Stop the backend, so it stops retrying, and take a backup:
+
+   ```
+   docker compose -f docker-compose.prod.yml stop backend
+   docker compose -f docker-compose.prod.yml run --rm --no-deps --entrypoint python backup scripts/backup_db.py /app/data/mogspar.db /backups
+   ```
+
+2. Fix what the log names. The backend's image has no `sqlite3` command, so run each SQL statement with Python's:
+
+   ```
+   docker compose -f docker-compose.prod.yml run --rm --no-deps backend python -c "import sqlite3, sys; c = sqlite3.connect('/app/data/mogspar.db'); n = c.execute(sys.argv[1]).rowcount; c.commit(); print(n, 'rows changed')" "THE SQL"
+   ```
+
+   - *emails must be lowercase*: `UPDATE users SET email = lower(email) WHERE email != lower(email)`. If two Users have the same address in different case, it fails on the unique email and changes nothing: decide whose address it is, and give the other User theirs with `scripts.set_verified_email` (above, with `run --rm --no-deps` instead of `exec`, since the backend isn't running), then run the `UPDATE` again.
+   - *usernames must not contain "@"*: give each named User a new username, 3–50 characters without `@`, that nobody else has: `UPDATE users SET username = 'new' WHERE username = 'old'`. Tell them; they have to sign in again, with the new username or their email.
+
+3. `docker compose -f docker-compose.prod.yml up -d`; the backend comes up healthy.
+
+If it can't be fixed right away, the previous version starts on the unchanged database: `git checkout` the commit before the update, `docker compose -f docker-compose.prod.yml up -d --build`, and `git checkout master` again once the rows are fixed.
 
 ## Backups
 
