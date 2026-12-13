@@ -128,18 +128,30 @@ def mailbox(monkeypatch):
     return FakeMailbox(monkeypatch)
 
 
+def _current_mailbox() -> FakeMailbox:
+    """This test's mailbox, for the helpers below.
+
+    Found through `mail.send_email`, which the fixture replaced with the mailbox's own method:
+    test files import this module as `conftest` while pytest loads it as `tests.conftest`,
+    so a module-level variable here would not be shared.
+    """
+    return mail.send_email.__self__
+
+
 # ---------------------------------------------------------------------------
 # Shared helpers (plain functions, not fixtures)
 # ---------------------------------------------------------------------------
 
 def register_and_login(client, username="alice", email="alice@example.com"):
-    """Register a user and return an Authorization header dict."""
+    """Register a User, verify their email by the link in the fake mailbox, and return an
+    Authorization header dict. A test that needs an unverified User registers without this."""
     client.post("/auth/register", json={
         "username": username,
         "email": email,
         "password": "password123",
         "invite_code": "invite",
     })
+    client.post("/auth/verify-email", json={"token": _current_mailbox().latest_token(to=email.lower())})
     resp = client.post("/auth/login", data={"username": username, "password": "password123"})
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 

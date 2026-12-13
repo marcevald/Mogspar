@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 import email_links
 import mail
-from auth import create_access_token, get_current_user, hash_password, verify_password
+from auth import create_access_token, get_logged_in_user, hash_password, verify_password
 from config import settings
 from database import get_db
 from limiter import limiter
@@ -94,7 +94,7 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
 
 
 @router.get("/me", response_model=UserResponse)
-def me(current_user: User = Depends(get_current_user)):
+def me(current_user: User = Depends(get_logged_in_user)):
     return current_user
 
 

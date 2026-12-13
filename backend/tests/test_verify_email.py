@@ -130,3 +130,37 @@ def test_only_a_hash_of_the_token_is_stored(client, mailbox):
         rows = conn.execute(text("SELECT * FROM email_links")).fetchall()
     assert len(rows) == 1
     assert all(token not in str(value) for value in rows[0])
+
+
+# ---------------------------------------------------------------------------
+# An unverified User is blocked until they verify
+# ---------------------------------------------------------------------------
+
+def test_an_unverified_user_is_refused_by_protected_endpoints(client):
+    register(client)
+    headers = login_header(client)
+
+    for method, path in [("GET", "/games"), ("POST", "/games"), ("GET", "/stats/me"), ("GET", "/players")]:
+        resp = client.request(method, path, headers=headers)
+        assert resp.status_code == 403, path
+        assert resp.json()["detail"] == "Email not verified"
+
+
+def test_after_opening_the_link_the_user_gets_in(client, mailbox):
+    register(client)
+    headers = login_header(client)
+    assert client.get("/games", headers=headers).status_code == 403
+
+    verify(client, mailbox.latest_token())
+
+    assert client.get("/games", headers=headers).status_code == 200
+
+
+def test_an_unverified_user_can_still_see_who_they_are(client):
+    register(client)
+
+    resp = client.get("/auth/me", headers=login_header(client))
+
+    assert resp.status_code == 200
+    assert resp.json()["email"] == "alice@example.com"
+    assert resp.json()["email_verified"] is False

@@ -37,10 +37,15 @@ def create_access_token(data: dict) -> str:
     return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
 
 
-def get_current_user(
+def get_logged_in_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
+    """The User the login token belongs to, Verified email or not.
+
+    Only for what an unverified User may still do: `GET /auth/me` and resending the verify link.
+    Everything else uses `get_current_user`.
+    """
     credentials_exc = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -58,4 +63,11 @@ def get_current_user(
     user = db.query(User).filter(User.username == token_data.username).first()
     if user is None or not user.is_active:
         raise credentials_exc
+    return user
+
+
+def get_current_user(user: User = Depends(get_logged_in_user)) -> User:
+    """The default for protected endpoints: a logged-in User with a Verified email (else 403)."""
+    if not user.email_verified:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email not verified")
     return user
