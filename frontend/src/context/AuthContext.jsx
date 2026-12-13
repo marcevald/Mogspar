@@ -30,8 +30,15 @@ export function AuthProvider({ children }) {
     setUser(null)
   }, [])
 
+  // Re-read `/auth/me`, e.g. to see whether the User has verified their email meanwhile
+  const refreshUser = useCallback(async () => {
+    const me = await api.auth.me()
+    setUser(me)
+    return me
+  }, [])
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   )

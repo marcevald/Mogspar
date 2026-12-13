@@ -4,6 +4,7 @@ import AuthPage from './pages/AuthPage'
 import HomePage from './pages/HomePage'
 import GamePage from './pages/GamePage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
+import CheckEmailPage from './pages/CheckEmailPage'
 import Spinner from './components/Spinner'
 import useWakeLock from './hooks/useWakeLock'
 
@@ -11,6 +12,8 @@ function RequireAuth({ children }) {
   const { user, loading } = useAuth()
   if (loading) return <Spinner className="min-h-screen" />
   if (!user) return <Navigate to="/login" replace />
+  // Decided from /auth/me, not from the server's 403s: an unverified User sees only this screen
+  if (!user.email_verified) return <CheckEmailPage />
   return children
 }
 

@@ -9,7 +9,7 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 - `models.py`: all tables. `schemas.py`: request and response models, with `from_game` / `from_round` / `from_player` / `from_game_player` classmethods that turn ORM rows into responses. `stats.py` keeps its own response models at the top of the router.
 - `routers/`: one module per area, each an `APIRouter` with its prefix. In production nginx strips `/api`, so `/api/games/X` reaches `/games/X`.
 - `mail.py`: `send_email(to, subject, body)` sends one plain-text message to one address through Resend's HTTP API (`httpx`, no SDK), or with no `RESEND_API_KEY` writes it, link included, to the log as a warning. Raises `MailError` when Resend fails. Callers call it as `mail.send_email` so the tests' fake mailbox can replace it.
-- `email_links.py`: one-time email links. `send_verify_link(db, user)` stores a new `verify` link (48 hours) and mails `{APP_BASE_URL}/verify-email?token=…`; `use(db, token, purpose)` marks a link used or raises `InvalidLink` with a message for the User. `now()` is the clock links are checked against (the fake mailbox moves it).
+- `email_links.py`: one-time email links. `send_verify_link(db, user)` stores a new `verify` link (48 hours) and mails `{APP_BASE_URL}/verify-email?token=…`; `use(db, token, purpose)` marks a link used or raises `InvalidLink` with a message for the User. `with requested_send(user):` wraps a send the User asked for (Resend; the change-email link should use it too): per User, at most 1 a minute and 5 an hour across all such sends, else `TooManySends` (429) before sending; only a send that succeeds counts. It is kept in memory, like slowapi's limits. `now()` is the clock links and that limit are checked against (the fake mailbox moves it).
 - `scripts/`: one-off and service scripts run inside the container (`python -m scripts.<name>`): `recompute_scores.py` (re-scores stored results after a formula fix), `backup_db.py` (the nightly backup service).
 
 ## The model
@@ -36,7 +36,7 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 
 | Router | Endpoints |
 |---|---|
-| `auth.py` (`/auth`) | `GET /config` (invite code needed?), `POST /register` (5/min; also mails a verify link, and still succeeds if that fails), `POST /login` (form data, username or email, 10/min), `GET /me`, `POST /verify-email` `{token}` (public, 10/min; 400 for a bad, used or expired link) |
+| `auth.py` (`/auth`) | `GET /config` (invite code needed?), `POST /register` (5/min; also mails a verify link, and still succeeds if that fails), `POST /login` (form data, username or email, 10/min), `GET /me` (login only), `POST /resend-verification` (login only; mails a new `verify` link to the current address, `{sent_to}`; 429 over `requested_send`'s limit, 502 if the mail fails), `POST /verify-email` `{token}` (public, 10/min; 400 for a bad, used or expired link) |
 | `games.py` (`/games`) | list mine, create, get; lobby (GM only, before start): `join`, `gm-add` (by name, creates the Player), remove, `reorder`, `dealer`, `max-cards`, `variant`; `start` (≥ 2 players), `abandon` / `resume`, delete |
 | `rounds.py` (`/games/{code}`) | `POST rounds` (GM), `GET rounds/{n}`, `bid` (a Player's own), `gm-bid` (GM for anyone), `results` (GM, POST and GET), `GET score` (scoreboard), `POST finish` |
 | `players.py` (`/players`) | search by username prefix (for `gm-add`) |
@@ -44,7 +44,10 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 
 ## Conventions
 
-- Every endpoint but `/health`, `/auth/config`, `/auth/register`, `/auth/login` and `/auth/verify-email` takes `current_user: User = Depends(get_current_user)`.
+- Every endpoint but `/health`, `/auth/config`, `/auth/register`, `/auth/login` and `/auth/verify-email` needs a login. Two current-user dependencies in `auth.py`:
+  - `get_current_user`, the default: a valid login token **and** a Verified email, else 403 `Email not verified`. Every protected endpoint uses it unless listed below.
+  - `get_logged_in_user`: a valid login token only, for what an unverified User may still do: `GET /auth/me` and `POST /auth/resend-verification` (and changing the email, when that comes). Checks on the token itself belong here, so both enforce them.
+- Name-only Players the GM adds have no User and no email; the Verified-email rule is only about the User making the request.
 - GM-only: `if game.game_master_id != current_user.id: raise HTTPException(403, ...)`. Look-ups: `_get_game` (404) and `_get_active_game` (404, 400 if not active) in `rounds.py`.
 - A broken rule is `HTTPException(400, detail="English sentence")`; the frontend shows `detail` as is. Not found is 404, not allowed 403.
 - Input checks that need no database go in the schema (`field_validator`); checks against game state go in the endpoint.

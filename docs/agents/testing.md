@@ -15,17 +15,18 @@ The autouse `mailbox` fixture replaces `mail.send_email` with a `FakeMailbox` th
 - `mailbox.latest_link(to=None)`, `mailbox.latest_token(to=None)`.
 - `mailbox.advance_clock(hours=49)`: moves the clock links are checked against, so a link expires without sleeping.
 - `mailbox.fail_sending()`: every send raises `mail.MailError`, as a Resend outage would.
+- Each fresh mailbox also forgets the Resend limit's history (`email_links.requested_send`), so the limit is tested as it runs in production, with `advance_clock` instead of waiting; it does not depend on `TESTING`.
 
 ## Helpers (`conftest.py`)
 
-- `register_and_login(client, username, email)` → an `Authorization` header dict.
+- `register_and_login(client, username, email)` → an `Authorization` header dict for a User whose email is verified through the fake mailbox (every protected endpoint but `/auth/me` and resend refuses an unverified User). A test that needs an unverified User registers with its own `POST /auth/register` instead.
 - `make_active_game(client, "alice", "bob", ...)` → `(code, [headers])`: the first user creates the game as game master, the others join, and it is started.
 - `bid_round(client, code, n, alice_h, bob_h, alice_bid, bob_bid)`: both Players bid in round *n*.
 - Add new shared set-ups here rather than copying request sequences between files.
 
 ## Where a test goes
 
-One file per area: `test_auth.py`, `test_games.py` (create, join, list), `test_lobby.py` (GM lobby actions), `test_bidding.py` (rounds, bids, the forbidden bid), `test_scoring.py` (results and scores, both variants), `test_stats.py`, `test_players.py`, `test_health.py`, `test_backup.py`, `test_startup_check.py`, `test_verify_email.py` (verify links), `test_mail.py` (the mail module on its own).
+One file per area: `test_auth.py`, `test_games.py` (create, join, list), `test_lobby.py` (GM lobby actions), `test_bidding.py` (rounds, bids, the forbidden bid), `test_scoring.py` (results and scores, both variants), `test_stats.py`, `test_players.py`, `test_health.py`, `test_backup.py`, `test_startup_check.py`, `test_verify_email.py` (verify links, the block on unverified Users, resend and its limit), `test_mail.py` (the mail module on its own).
 
 ## Checking by hand
 
