@@ -64,7 +64,7 @@ function GameRow({ g, onDeleted }) {
           <div className="txt-s">{VARIANT_LABEL[g.variant]} · GM {g.game_master_username}</div>
         </div>
         <button className="btns"
-          style={{ width: 'auto', color: 'var(--red-text)', borderColor: 'var(--red-text)', flexShrink: 0 }}
+          style={{ flex: 'none', width: 'auto', color: 'var(--red-text)', borderColor: 'var(--red-text)' }}
           onClick={handleDelete} disabled={busy}>
           {busy ? '…' : 'Delete'}
         </button>
@@ -149,7 +149,7 @@ function UserRow({ u, isMe, onDeleted }) {
         </div>
         {!isMe && (
           <button className="btns"
-            style={{ width: 'auto', color: 'var(--red-text)', borderColor: 'var(--red-text)', flexShrink: 0 }}
+            style={{ flex: 'none', width: 'auto', color: 'var(--red-text)', borderColor: 'var(--red-text)' }}
             onClick={handleDelete} disabled={busy}>
             {busy ? '…' : 'Delete'}
           </button>
@@ -195,13 +195,13 @@ export default function AdminPage() {
   if (!user?.is_admin) return <Navigate to="/" replace />
 
   return (
-    <div className="screen">
+    <div className="screen app">
       <div className="ahead">
         <div>
           <div className="atitle">♠ Admin</div>
           <div className="asub">{view === 'games' ? 'All games' : users ? `${users.length} registered users` : 'Registered users'}</div>
         </div>
-        <Link to="/" className="btns" style={{ width: 'auto', textDecoration: 'none' }}>Back</Link>
+        <Link to="/" className="btns" style={{ flex: 'none', width: 'auto', textDecoration: 'none' }}>Back</Link>
       </div>
       <div className="cont">
         <div className="tabs">
