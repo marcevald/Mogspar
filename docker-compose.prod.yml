@@ -3,6 +3,7 @@
 #
 # Settings go in .env next to this file (git-ignored), see .env.production.example:
 #   SECRET_KEY, ACCESS_TOKEN_EXPIRE_MINUTES, DATABASE_URL, ALLOWED_ORIGINS, INVITE_CODE   the backend's settings
+#   RESEND_API_KEY, MAIL_FROM, APP_BASE_URL   the backend's mail settings
 #   CLOUDFLARE_TUNNEL_TOKEN   the named Tunnel's token (without it cloudflared can't connect)
 #   MOGSPAR_BACKUPS           host folder for the nightly database backups (default ./backups)
 #   BACKUP_KEEP_DAYS          how many days of backups to keep in that folder (default 30)
