@@ -4,24 +4,14 @@ receive mail at their address. Called directly, like scripts/backup_db.py; what 
 is checked through the API.
 """
 
-from conftest import client, register_and_login  # noqa: F401
+from conftest import client, login, login_header, me, register, register_and_login  # noqa: F401
 from scripts.set_verified_email import main
-
-
-def login(client, username_or_email):
-    return client.post("/auth/login", data={"username": username_or_email, "password": "password123"})
 
 
 def register_unverified(client, username, email):
     """Register a User without opening the verify link (`register_and_login` opens it)."""
-    client.post("/auth/register", json={
-        "username": username, "email": email, "password": "password123", "invite_code": "invite",
-    })
-    return {"Authorization": f"Bearer {login(client, username).json()['access_token']}"}
-
-
-def me(client, headers):
-    return client.get("/auth/me", headers=headers).json()
+    register(client, username=username, email=email)
+    return login_header(client, username)
 
 
 def test_sets_the_email_lowercased_and_marks_it_verified(client, capsys):

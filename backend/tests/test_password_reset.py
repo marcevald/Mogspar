@@ -1,16 +1,8 @@
 """Resetting a forgotten password by a link sent to the User's email."""
 
-from sqlalchemy import text
+from conftest import bearer, client, disable_user, login, mailbox, register  # noqa: F401
 
-from conftest import client, mailbox  # noqa: F401
-from database import engine
-
-ALICE = {"username": "alice", "email": "alice@example.com", "password": "password123", "invite_code": "invite"}
-
-
-def register(client):
-    resp = client.post("/auth/register", json=ALICE)
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+NEW_PASSWORD = "new-password-456"
 
 
 def forgot(client, identifier):
@@ -46,17 +38,10 @@ def test_forgot_password_gives_the_same_reply_whether_or_not_an_account_matches(
     assert len(mailbox.messages) == mails_before + 1  # only alice's
 
 
-def disable(username):
-    """No endpoint disables a User; it is done by hand in the database."""
-    with engine.connect() as conn:
-        conn.execute(text("UPDATE users SET is_active = 0 WHERE username = :u"), {"u": username})
-        conn.commit()
-
-
 def test_a_disabled_user_gets_no_reset_link(client, mailbox):
     register(client)
     mails_before = len(mailbox.messages)
-    disable("alice")
+    disable_user("alice")
 
     resp = forgot(client, "alice")
 
@@ -77,17 +62,9 @@ def test_a_failed_send_is_logged_and_the_reply_is_the_usual_one(client, mailbox,
     assert "Could not send the reset link" in caplog.text
 
 
-def reset(client, token, new_password="new-password-456"):
+def reset(client, token, new_password=NEW_PASSWORD):
     """POST the token as the /reset-password page does: no login needed."""
     return client.post("/auth/reset-password", json={"token": token, "new_password": new_password})
-
-
-def login(client, identifier="alice", password="new-password-456"):
-    return client.post("/auth/login", data={"username": identifier, "password": password})
-
-
-def bearer(token):
-    return {"Authorization": f"Bearer {token}"}
 
 
 def test_opening_the_reset_link_sets_the_new_password_and_logs_the_user_in(client, mailbox):
@@ -98,8 +75,8 @@ def test_opening_the_reset_link_sets_the_new_password_and_logs_the_user_in(clien
 
     assert resp.status_code == 200
     assert client.get("/auth/me", headers=bearer(resp.json()["access_token"])).json()["username"] == "alice"
-    assert login(client).status_code == 200
-    assert login(client, password="password123").status_code == 401
+    assert login(client, password=NEW_PASSWORD).status_code == 200
+    assert login(client).status_code == 401
 
 
 def test_a_reset_marks_an_unverified_email_verified(client, mailbox):
@@ -121,7 +98,7 @@ def test_a_reset_link_works_only_once(client, mailbox):
 
     assert again.status_code == 400
     assert "already been used" in again.json()["detail"]
-    assert login(client).status_code == 200
+    assert login(client, password=NEW_PASSWORD).status_code == 200
 
 
 def test_a_reset_link_expires_after_an_hour(client, mailbox):
@@ -133,7 +110,7 @@ def test_a_reset_link_expires_after_an_hour(client, mailbox):
 
     assert resp.status_code == 400
     assert "expired" in resp.json()["detail"]
-    assert login(client, password="password123").status_code == 200
+    assert login(client).status_code == 200
 
 
 def test_a_reset_link_still_works_within_the_hour(client, mailbox):
@@ -160,13 +137,13 @@ def test_a_verify_link_does_not_reset_a_password(client, mailbox):
     resp = reset(client, verify_token)
 
     assert resp.status_code == 400
-    assert login(client, password="password123").status_code == 200
+    assert login(client).status_code == 200
 
 
 def test_a_user_disabled_after_asking_cannot_reset(client, mailbox):
     register(client)
     forgot(client, "alice")
-    disable("alice")
+    disable_user("alice")
 
     resp = reset(client, mailbox.latest_token())
 
@@ -186,8 +163,8 @@ def test_the_new_password_follows_the_usual_rules(client, mailbox):
 
 
 def test_login_tokens_issued_before_the_reset_are_refused(client, mailbox):
-    from_register = register(client)
-    from_login = bearer(login(client, password="password123").json()["access_token"])
+    from_register = bearer(register(client).json()["access_token"])
+    from_login = bearer(login(client).json()["access_token"])
     forgot(client, "alice")
 
     new_token = reset(client, mailbox.latest_token()).json()["access_token"]
@@ -195,7 +172,7 @@ def test_login_tokens_issued_before_the_reset_are_refused(client, mailbox):
     assert client.get("/auth/me", headers=from_register).status_code == 401
     assert client.get("/auth/me", headers=from_login).status_code == 401
     assert client.get("/auth/me", headers=bearer(new_token)).status_code == 200
-    assert client.get("/auth/me", headers=bearer(login(client).json()["access_token"])).status_code == 200
+    assert client.get("/auth/me", headers=bearer(login(client, password=NEW_PASSWORD).json()["access_token"])).status_code == 200
 
 
 def test_a_token_from_just_before_a_reset_is_refused_even_within_the_same_second(client, mailbox):

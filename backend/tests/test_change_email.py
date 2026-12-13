@@ -1,14 +1,10 @@
 """Changing a User's email: the new address takes effect only once the link sent to it is opened."""
 
-from conftest import client, mailbox, register_and_login  # noqa: F401
+from conftest import client, login, login_header, mailbox, me, register, register_and_login, verify  # noqa: F401
 
 
 def change_email(client, headers, email):
     return client.post("/auth/change-email", json={"email": email}, headers=headers)
-
-
-def me(client, headers):
-    return client.get("/auth/me", headers=headers).json()
 
 
 def test_change_email_mails_a_verify_link_to_the_new_address_and_keeps_the_current_one(client, mailbox):
@@ -21,14 +17,6 @@ def test_change_email_mails_a_verify_link_to_the_new_address_and_keeps_the_curre
     assert mailbox.latest_link(to="alice@new.example").startswith("https://mogspar.test/verify-email?token=")
     assert me(client, headers)["email"] == "alice@example.com"
     assert me(client, headers)["email_verified"] is True
-
-
-def verify(client, token):
-    return client.post("/auth/verify-email", json={"token": token})
-
-
-def login(client, username, password="password123"):
-    return client.post("/auth/login", data={"username": username, "password": password})
 
 
 def test_opening_the_link_swaps_in_the_new_address_as_a_verified_email(client, mailbox):
@@ -157,10 +145,8 @@ def test_change_email_answers_502_when_mail_fails(client, mailbox, caplog):
 
 
 def test_an_unverified_user_can_correct_a_typo_made_at_sign_up(client, mailbox):
-    client.post("/auth/register", json={
-        "username": "alice", "email": "alice@exmaple.com", "password": "password123", "invite_code": "invite",
-    })
-    headers = {"Authorization": f"Bearer {login(client, 'alice').json()['access_token']}"}
+    register(client, email="alice@exmaple.com")
+    headers = login_header(client)
 
     resp = change_email(client, headers, "alice@example.com")
 

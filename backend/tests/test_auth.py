@@ -1,22 +1,11 @@
 """Phase 2 tests — Auth: register, login, JWT, and current-user endpoint."""
 
-from conftest import client, register_and_login  # noqa: F401
-
-ALICE = {"username": "alice", "email": "alice@example.com", "password": "password123", "invite_code": "invite"}
-
-
-def register(client, payload=None):
-    return client.post("/auth/register", json=payload or ALICE)
-
-
-def login(client, username="alice", password="password123"):
-    return client.post("/auth/login", data={"username": username, "password": password})
+from conftest import bearer, client, login, login_header, register, register_and_login  # noqa: F401
 
 
 def auth_header(client):
     register(client)
-    token = login(client).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
+    return login_header(client)
 
 
 # ---------------------------------------------------------------------------
@@ -44,38 +33,38 @@ def test_register_duplicate_username(client):
 
 def test_register_duplicate_email(client):
     register(client)
-    resp = register(client, {**ALICE, "username": "alice2"})
+    resp = register(client, username="alice2")
     assert resp.status_code == 400
     assert "email" in resp.json()["detail"].lower()
 
 
 def test_register_email_differing_only_in_case(client):
     register(client)
-    resp = register(client, {**ALICE, "username": "alice2", "email": "Alice@Example.COM"})
+    resp = register(client, username="alice2", email="Alice@Example.COM")
     assert resp.status_code == 400
     assert resp.json()["detail"] == "Email already registered"
 
 
 def test_register_refuses_at_sign_in_username(client):
-    resp = register(client, {**ALICE, "username": "alice@home"})
+    resp = register(client, username="alice@home")
     assert resp.status_code == 400
     assert resp.json()["detail"] == 'Username cannot contain "@"'
 
 
 def test_register_short_username(client):
-    assert register(client, {**ALICE, "username": "ab"}).status_code == 422
+    assert register(client, username="ab").status_code == 422
 
 
 def test_register_short_password(client):
-    assert register(client, {**ALICE, "password": "short"}).status_code == 422
+    assert register(client, password="short").status_code == 422
 
 
 def test_register_invalid_email(client):
-    assert register(client, {**ALICE, "email": "not-an-email"}).status_code == 422
+    assert register(client, email="not-an-email").status_code == 422
 
 
 def test_register_wrong_invite_code(client):
-    resp = register(client, {**ALICE, "invite_code": "wrong"})
+    resp = register(client, invite_code="wrong")
     assert resp.status_code == 403
 
 
@@ -103,7 +92,7 @@ def test_login_with_email(client):
     register(client)
     resp = login(client, username="alice@example.com")
     assert resp.status_code == 200
-    me = client.get("/auth/me", headers={"Authorization": f"Bearer {resp.json()['access_token']}"})
+    me = client.get("/auth/me", headers=bearer(resp.json()["access_token"]))
     assert me.json()["username"] == "alice"
 
 
@@ -126,10 +115,10 @@ def test_every_failed_login_gets_the_same_error(client):
 
 
 def test_register_stores_email_in_lowercase(client):
-    register(client, {**ALICE, "username": "bob", "email": "Bob@Example.com"})
+    register(client, username="bob", email="Bob@Example.com")
     resp = login(client, username="bob@example.com")
     assert resp.status_code == 200
-    me = client.get("/auth/me", headers={"Authorization": f"Bearer {resp.json()['access_token']}"})
+    me = client.get("/auth/me", headers=bearer(resp.json()["access_token"]))
     assert me.json()["email"] == "bob@example.com"
 
 

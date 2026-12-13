@@ -4,7 +4,7 @@ Backend tests only; the frontend has none. Run them all, inside Docker, with `do
 
 ## The seam
 
-- Tests go through the HTTP API with FastAPI's `TestClient` (the `client` fixture), not by calling router functions or touching the ORM. The exception is code that isn't an endpoint, such as `scripts/backup_db.py` (`test_backup.py`), `scripts/set_verified_email.py` (`test_set_verified_email.py`, which calls `main` and checks the result through the API) and the start-up check (`test_startup_check.py`, which puts rules-breaking Users straight into the test database).
+- Tests go through the HTTP API with FastAPI's `TestClient` (the `client` fixture), not by calling router functions or touching the ORM. The exception is code that isn't an endpoint, such as `scripts/backup_db.py` (`test_backup.py`), `scripts/set_verified_email.py` (`test_set_verified_email.py`, which calls `main` and checks the result through the API) and the start-up check (`test_startup_check.py`, which puts rules-breaking Users straight into the test database). Two more reach past the API on purpose: `disable_user` (no endpoint disables a User; it is done by hand in the database) and `test_verify_email.py::test_only_a_hash_of_the_token_is_stored` (reads `email_links`, since what is stored isn't observable through the API).
 - `conftest.py` sets the environment before the app is imported: a SQLite file `test_mogspar.db`, a test `SECRET_KEY`, `INVITE_CODE=invite`, `TESTING=1` (raises the auth rate limits), an empty `RESEND_API_KEY` and `APP_BASE_URL=https://mogspar.test`. The autouse `clean_db` fixture wipes every table after each test; a test file that doesn't use the app's database overrides it with a no-op fixture of the same name.
 
 ## The fake mailbox (`conftest.py`)
@@ -19,6 +19,10 @@ The autouse `mailbox` fixture replaces `mail.send_email` with a `FakeMailbox` th
 
 ## Helpers (`conftest.py`)
 
+- `register(client, **fields)` → the response of registering alice (`ALICE`, password `PASSWORD`), with `fields` overriding any of it, e.g. `register(client, username="bob", email="bob@example.com")`. Her email is not verified.
+- `login(client, username="alice", password=PASSWORD)` → the response (a username or an email); `login_header(...)` → the `Authorization` header dict; `bearer(token)` → the header dict for a token; `me(client, headers)` → `/auth/me`'s body.
+- `verify(client, token)`: opens a verify link, as `/verify-email` does.
+- `disable_user(username)`: disables a User in the database (see The seam).
 - `register_and_login(client, username, email)` → an `Authorization` header dict for a User whose email is verified through the fake mailbox (every protected endpoint but `/auth/me` and resend refuses an unverified User). A test that needs an unverified User registers with its own `POST /auth/register` instead.
 - `make_active_game(client, "alice", "bob", ...)` → `(code, [headers])`: the first user creates the game as game master, the others join, and it is started.
 - `bid_round(client, code, n, alice_h, bob_h, alice_bid, bob_bid)`: both Players bid in round *n*.

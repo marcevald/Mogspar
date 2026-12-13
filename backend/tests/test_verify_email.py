@@ -1,12 +1,9 @@
 """Verifying a User's email by the link sent to it."""
 
-from conftest import client, mailbox  # noqa: F401
+from sqlalchemy import text
 
-ALICE = {"username": "alice", "email": "alice@example.com", "password": "password123", "invite_code": "invite"}
-
-
-def register(client, payload=None):
-    return client.post("/auth/register", json=payload or ALICE)
+from conftest import client, login_header, mailbox, register, verify  # noqa: F401
+from database import engine
 
 
 def test_register_sends_a_verify_link_to_the_new_users_email(client, mailbox):
@@ -16,16 +13,6 @@ def test_register_sends_a_verify_link_to_the_new_users_email(client, mailbox):
     assert resp.json()["access_token"]
     message = mailbox.latest(to="alice@example.com")
     assert message.link.startswith("https://mogspar.test/verify-email?token=")
-
-
-def login_header(client, username="alice"):
-    token = client.post("/auth/login", data={"username": username, "password": "password123"}).json()["access_token"]
-    return {"Authorization": f"Bearer {token}"}
-
-
-def verify(client, token):
-    """POST the token as the /verify-email page does: no login needed."""
-    return client.post("/auth/verify-email", json={"token": token})
 
 
 def test_a_new_user_is_not_verified(client):
@@ -127,9 +114,7 @@ def test_registration_succeeds_and_logs_the_error_when_mail_fails(client, mailbo
 
 
 def test_only_a_hash_of_the_token_is_stored(client, mailbox):
-    from sqlalchemy import text
-    from database import engine
-
+    # Not observable through the API, so this one reads the table (docs/agents/testing.md)
     register(client)
     token = mailbox.latest_token()
 
@@ -226,7 +211,7 @@ def test_a_sixth_resend_within_an_hour_is_refused_until_the_hour_is_up(client, m
 
 def test_the_limit_is_per_user(client, mailbox):
     register(client)
-    register(client, {**ALICE, "username": "bob", "email": "bob@example.com"})
+    register(client, username="bob", email="bob@example.com")
     resend(client, login_header(client, "alice"))
 
     assert resend(client, login_header(client, "bob")).status_code == 200

@@ -144,18 +144,54 @@ def _current_mailbox() -> FakeMailbox:
 # Shared helpers (plain functions, not fixtures)
 # ---------------------------------------------------------------------------
 
+PASSWORD = "password123"
+ALICE = {"username": "alice", "email": "alice@example.com", "password": PASSWORD, "invite_code": "invite"}
+
+
+def register(client, **fields):
+    """POST /auth/register: alice, unless `fields` override some of `ALICE`. The User's email
+    is not verified (the verify link waits in the fake mailbox). Returns the response."""
+    return client.post("/auth/register", json={**ALICE, **fields})
+
+
+def login(client, username="alice", password=PASSWORD):
+    """POST /auth/login with a username or an email. Returns the response."""
+    return client.post("/auth/login", data={"username": username, "password": password})
+
+
+def bearer(token):
+    """The Authorization header dict for a login token."""
+    return {"Authorization": f"Bearer {token}"}
+
+
+def login_header(client, username="alice", password=PASSWORD):
+    """Log in and return the Authorization header dict."""
+    return bearer(login(client, username, password).json()["access_token"])
+
+
+def verify(client, token):
+    """POST a verify link's token as the /verify-email page does: no login needed."""
+    return client.post("/auth/verify-email", json={"token": token})
+
+
+def me(client, headers):
+    """GET /auth/me's body."""
+    return client.get("/auth/me", headers=headers).json()
+
+
 def register_and_login(client, username="alice", email="alice@example.com"):
     """Register a User, verify their email by the link in the fake mailbox, and return an
-    Authorization header dict. A test that needs an unverified User registers without this."""
-    client.post("/auth/register", json={
-        "username": username,
-        "email": email,
-        "password": "password123",
-        "invite_code": "invite",
-    })
-    client.post("/auth/verify-email", json={"token": _current_mailbox().latest_token(to=email.lower())})
-    resp = client.post("/auth/login", data={"username": username, "password": "password123"})
-    return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+    Authorization header dict. A test that needs an unverified User uses `register` instead."""
+    register(client, username=username, email=email)
+    verify(client, _current_mailbox().latest_token(to=email.lower()))
+    return login_header(client, username)
+
+
+def disable_user(username):
+    """Disable a User straight in the database: no endpoint does it (it is done by hand)."""
+    with engine.connect() as conn:
+        conn.execute(text("UPDATE users SET is_active = 0 WHERE username = :u"), {"u": username})
+        conn.commit()
 
 
 def make_active_game(client, *usernames):
