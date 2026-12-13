@@ -92,6 +92,8 @@ class FakeMailbox:
         monkeypatch.setattr(mail, "send_email", self._send)
         real_now = email_links.now
         monkeypatch.setattr(email_links, "now", lambda: real_now() + self._clock_offset)
+        # Forget earlier tests' requested sends: User ids are reused once the tables are wiped.
+        monkeypatch.setattr(email_links, "_requested_sends", {})
 
     def _send(self, to: str, subject: str, body: str) -> None:
         if self._failing:

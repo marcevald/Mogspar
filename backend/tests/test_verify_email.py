@@ -83,24 +83,31 @@ def test_an_expired_verify_link_is_refused(client, mailbox):
     assert client.get("/auth/me", headers=login_header(client)).json()["email_verified"] is False
 
 
-def send_another_verify_link(username="alice"):
-    """Send a fresh verify link the way the coming Resend button will.
+def resend(client, headers):
+    """Ask for a new verify link, as the Resend button does."""
+    return client.post("/auth/resend-verification", headers=headers)
 
-    There is no endpoint for this yet, so the mail code is called directly.
-    """
-    import email_links
-    from database import SessionLocal
-    from models import User
 
-    with SessionLocal() as db:
-        user = db.query(User).filter(User.username == username).one()
-        email_links.send_verify_link(db, user)
+def test_resend_mails_a_new_verify_link_to_the_users_address(client, mailbox):
+    register(client)
+    headers = login_header(client)
+
+    resp = resend(client, headers)
+
+    assert resp.status_code == 200
+    assert len(mailbox.sent_to("alice@example.com")) == 2
+    assert verify(client, mailbox.latest_token(to="alice@example.com")).status_code == 200
+    assert client.get("/games", headers=headers).status_code == 200
+
+
+def test_resend_needs_a_login(client):
+    assert client.post("/auth/resend-verification").status_code == 401
 
 
 def test_a_new_verify_link_makes_the_older_one_stop_working(client, mailbox):
     register(client)
     old_token = mailbox.latest_token()
-    send_another_verify_link()
+    resend(client, login_header(client))
     new_token = mailbox.latest_token()
 
     assert new_token != old_token
@@ -164,3 +171,72 @@ def test_an_unverified_user_can_still_see_who_they_are(client):
     assert resp.status_code == 200
     assert resp.json()["email"] == "alice@example.com"
     assert resp.json()["email_verified"] is False
+
+
+def test_resend_answers_502_and_logs_when_mail_fails(client, mailbox, caplog):
+    register(client)
+    headers = login_header(client)
+    mailbox.fail_sending()
+
+    resp = resend(client, headers)
+
+    assert resp.status_code == 502
+    assert "try again" in resp.json()["detail"].lower()
+    assert "Could not send the verify link" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Resend is rate-limited per User: about 1 a minute and 5 an hour
+# ---------------------------------------------------------------------------
+
+def test_a_second_resend_within_a_minute_is_refused(client, mailbox):
+    register(client)
+    headers = login_header(client)
+    assert resend(client, headers).status_code == 200
+    mailbox.advance_clock(seconds=30)
+
+    resp = resend(client, headers)
+
+    assert resp.status_code == 429
+    assert "wait" in resp.json()["detail"].lower()
+    assert len(mailbox.sent_to("alice@example.com")) == 2   # the one from registering, and one resend
+
+
+def test_resend_works_again_after_a_minute(client, mailbox):
+    register(client)
+    headers = login_header(client)
+    resend(client, headers)
+    mailbox.advance_clock(seconds=61)
+
+    assert resend(client, headers).status_code == 200
+
+
+def test_a_sixth_resend_within_an_hour_is_refused_until_the_hour_is_up(client, mailbox):
+    register(client)
+    headers = login_header(client)
+    for _ in range(5):
+        assert resend(client, headers).status_code == 200
+        mailbox.advance_clock(minutes=2)
+
+    assert resend(client, headers).status_code == 429
+
+    mailbox.advance_clock(minutes=51)   # the first resend is now more than an hour ago
+    assert resend(client, headers).status_code == 200
+
+
+def test_the_limit_is_per_user(client, mailbox):
+    register(client)
+    register(client, {**ALICE, "username": "bob", "email": "bob@example.com"})
+    resend(client, login_header(client, "alice"))
+
+    assert resend(client, login_header(client, "bob")).status_code == 200
+
+
+def test_a_resend_that_failed_to_send_does_not_count(client, mailbox):
+    register(client)
+    headers = login_header(client)
+    mailbox.fail_sending()
+    assert resend(client, headers).status_code == 502
+    mailbox.fail_sending(False)
+
+    assert resend(client, headers).status_code == 200

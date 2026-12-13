@@ -59,6 +59,11 @@ class EmailVerified(BaseModel):
     email_verified: bool = True
 
 
+class LinkSent(BaseModel):
+    """A link was mailed: `sent_to` is the address it went to."""
+    sent_to: str
+
+
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"

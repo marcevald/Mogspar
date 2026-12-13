@@ -7,6 +7,7 @@ of that purpose stop working.
 
 import hashlib
 import secrets
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy.orm import Session
@@ -20,6 +21,36 @@ VERIFY_LINK_LIFETIME = timedelta(hours=48)
 
 class InvalidLink(Exception):
     """The link is unknown, already used or expired. The message is fit to show the User."""
+
+
+class TooManySends(Exception):
+    """The User asked for links too often. The message is fit to show the User."""
+
+
+# Links a User asks for (Resend, and a changed email) count together, per User.
+REQUESTED_SEND_LIMITS = (
+    (timedelta(minutes=1), 1, "An email was sent less than a minute ago. Please wait a minute and try again."),
+    (timedelta(hours=1), 5, "You have asked for 5 emails in the last hour. Please wait a while and try again."),
+)
+_requested_sends: dict[int, list[datetime]] = {}   # user id → when their requested links went out
+
+
+@contextmanager
+def requested_send(user: User):
+    """Wrap sending a link the User asked for, to hold them to `REQUESTED_SEND_LIMITS`.
+
+    Raises `TooManySends` before the send if the User is over a limit. Only a send that
+    succeeds is counted, so a User whose mail failed can try again straight away.
+    Kept in memory: a restart forgets it, as it does the login rate limits.
+    """
+    started = now()
+    longest = max(window for window, _, _ in REQUESTED_SEND_LIMITS)
+    recent = [t for t in _requested_sends.get(user.id, []) if t > started - longest]
+    for window, most, message in REQUESTED_SEND_LIMITS:
+        if sum(t > started - window for t in recent) >= most:
+            raise TooManySends(message)
+    yield
+    _requested_sends[user.id] = recent + [started]
 
 
 def now() -> datetime:

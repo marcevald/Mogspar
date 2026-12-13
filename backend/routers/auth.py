@@ -14,7 +14,7 @@ from config import settings
 from database import get_db
 from limiter import limiter
 from models import EmailLinkPurpose, Player, User
-from schemas import AuthConfig, EmailVerified, Token, UserCreate, UserResponse, VerifyEmailRequest
+from schemas import AuthConfig, EmailVerified, LinkSent, Token, UserCreate, UserResponse, VerifyEmailRequest
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 logger = logging.getLogger("mogspar.auth")
@@ -96,6 +96,20 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
 @router.get("/me", response_model=UserResponse)
 def me(current_user: User = Depends(get_logged_in_user)):
     return current_user
+
+
+@router.post("/resend-verification", response_model=LinkSent)
+def resend_verification(current_user: User = Depends(get_logged_in_user), db: Session = Depends(get_db)):
+    """Mail the logged-in User a new verify link to their current address (1 a minute, 5 an hour)."""
+    try:
+        with email_links.requested_send(current_user):
+            email_links.send_verify_link(db, current_user)
+    except email_links.TooManySends as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except mail.MailError:
+        logger.exception("Could not send the verify link to User %s", current_user.username)
+        raise HTTPException(status_code=502, detail="The email could not be sent. Please try again in a moment.")
+    return LinkSent(sent_to=current_user.email)
 
 
 @router.post("/verify-email", response_model=EmailVerified)
