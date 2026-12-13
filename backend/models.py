@@ -110,6 +110,8 @@ class Game(Base):
     status: Mapped[GameStatus] = mapped_column(Enum(GameStatus), default=GameStatus.lobby, nullable=False)
     game_master_id: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    # Set by `start` (from `clock.now()`); null in the lobby, and for games started before it existed
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     initial_dealer_seat: Mapped[int | None] = mapped_column(Integer, nullable=True)
     max_cards_override: Mapped[int | None] = mapped_column(Integer, nullable=True)

@@ -6,6 +6,7 @@ import string
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+import clock
 from auth import get_current_user
 from database import get_db
 from models import Game, GamePlayer, GameStatus, Player, User
@@ -395,6 +396,7 @@ def start_game(
         raise HTTPException(status_code=400, detail="Need at least 2 players to start")
 
     game.status = GameStatus.active
+    game.started_at = clock.now()
     db.commit()
     db.refresh(game)
     return GameResponse.from_game(game)

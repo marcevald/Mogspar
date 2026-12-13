@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+import clock
 from auth import get_current_user
 from database import get_db
 from models import Bid, Game, GamePlayer, GameStatus, GameVariant, Round, RoundStatus, TrickResult, User
@@ -161,7 +162,7 @@ def place_bid(
                 detail=f"Forbidden bid: total bids cannot equal cards dealt",
             )
 
-    db.add(Bid(round_id=round_.id, player_id=gp.player_id, bid=body.bid))
+    db.add(Bid(round_id=round_.id, player_id=gp.player_id, bid=body.bid, created_at=clock.now()))
     db.flush()
 
     db.refresh(round_)
@@ -260,7 +261,7 @@ def gm_place_bid(
                 detail="Forbidden bid: total bids cannot equal cards dealt",
             )
 
-    db.add(Bid(round_id=round_.id, player_id=gp.player_id, bid=body.bid))
+    db.add(Bid(round_id=round_.id, player_id=gp.player_id, bid=body.bid, created_at=clock.now()))
     db.flush()
 
     db.refresh(round_)
@@ -316,6 +317,7 @@ def submit_results(
         score = _calculate_score(bid_value, entry.tricks_won, game.variant)
 
         db.add(TrickResult(
+            created_at=clock.now(),
             round_id=round_.id,
             player_id=gp.player_id,
             tricks_won=entry.tricks_won,
@@ -429,8 +431,7 @@ def finish_game(
     if in_progress:
         raise HTTPException(status_code=400, detail="Cannot finish game while a round is in progress")
 
-    from datetime import datetime, timezone
     game.status = GameStatus.finished
-    game.finished_at = datetime.now(timezone.utc)
+    game.finished_at = clock.now()
     db.commit()
     return {"detail": "Game finished"}

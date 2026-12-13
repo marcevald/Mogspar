@@ -98,6 +98,8 @@ export const api = {
   admin: {
     users: () => request('GET', '/admin/users'),
     deleteUser: (id, force = false) => request('DELETE', `/admin/users/${id}${force ? '?force=true' : ''}`),
+    games: (status) => request('GET', `/admin/games?status=${status}`),
+    deleteGame: (code) => request('DELETE', `/admin/games/${code}`),
   },
 
   rounds: {

@@ -1,14 +1,15 @@
-"""Admin routes: every User with their games and last activity, and deleting a User. Admins only."""
+"""Admin routes: every User and every Game, with their activity, and deleting either. Admins only."""
 
 from datetime import datetime
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from auth import get_admin_user
 from database import get_db
-from models import EmailLink, Game, GameStatus, Player, User
+from models import EmailLink, Game, GameStatus, GameVariant, Player, RoundStatus, User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -94,3 +95,70 @@ def delete_user(user_id: int, force: bool = False,
     db.delete(user)
     db.commit()
     return {"detail": f"{user.username} deleted"}
+
+
+# ---------------------------------------------------------------------------
+# Games
+
+
+class AdminGame(BaseModel):
+    code: str
+    status: GameStatus
+    variant: GameVariant
+    game_master_username: str
+    players: list[str]                # usernames in seat order
+    rounds_played: int                # finished rounds
+    created_at: datetime
+    started_at: datetime | None       # null in the lobby
+    finished_at: datetime | None
+    last_activity_at: datetime        # the latest of created, joined, started, bid, result, finished
+
+
+def _started_at(game: Game) -> datetime | None:
+    """When the game was started; for games from before `started_at` was kept, its first bid."""
+    if game.started_at is not None or game.status == GameStatus.lobby:
+        return game.started_at
+    bid_times = [b.created_at for r in game.rounds for b in r.bids]
+    return min(bid_times) if bid_times else None
+
+
+def _last_activity(game: Game) -> datetime:
+    times = [game.created_at, game.started_at, game.finished_at]
+    times += [gp.joined_at for gp in game.players]
+    for r in game.rounds:
+        times += [b.created_at for b in r.bids]
+        times += [t.created_at for t in r.trick_results]
+    return max(t for t in times if t is not None)
+
+
+@router.get("/games", response_model=list[AdminGame])
+def list_games(status: Literal["active", "finished"] = Query(...),
+               db: Session = Depends(get_db), admin: User = Depends(get_admin_user)):
+    """`active`: games in the lobby, being played or paused. `finished`: finished games. Latest activity first."""
+    statuses = _CURRENT if status == "active" else (GameStatus.finished,)
+    games = db.query(Game).filter(Game.status.in_(statuses)).all()
+    result = [AdminGame(
+        code=g.code,
+        status=g.status,
+        variant=g.variant,
+        game_master_username=g.game_master.username,
+        players=[gp.player.username for gp in g.players],
+        rounds_played=sum(1 for r in g.rounds if r.status == RoundStatus.finished),
+        created_at=g.created_at,
+        started_at=_started_at(g),
+        finished_at=g.finished_at,
+        last_activity_at=_last_activity(g),
+    ) for g in games]
+    result.sort(key=lambda g: g.last_activity_at, reverse=True)
+    return result
+
+
+@router.delete("/games/{code}", response_model=dict)
+def delete_game(code: str, db: Session = Depends(get_db), admin: User = Depends(get_admin_user)):
+    """Permanently delete a game, whatever its status, with its rounds, bids and results."""
+    game = db.query(Game).filter(Game.code == code).first()
+    if game is None:
+        raise HTTPException(status_code=404, detail="Game not found")
+    db.delete(game)  # cascades to game_players, rounds → bids & trick_results
+    db.commit()
+    return {"detail": f"Game {code} deleted"}

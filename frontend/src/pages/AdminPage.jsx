@@ -4,8 +4,9 @@ import { api } from '../api'
 import { useAuth } from '../context/AuthContext'
 import Spinner from '../components/Spinner'
 
-const STATUS_LABEL = { lobby: 'Lobby', active: 'Live', abandoned: 'Paused' }
-const STATUS_CLASS = { lobby: 'bo', active: 'bl', abandoned: 'bo' }
+const STATUS_LABEL = { lobby: 'Lobby', active: 'Live', abandoned: 'Paused', finished: 'Finished' }
+const STATUS_CLASS = { lobby: 'bo', active: 'bl', abandoned: 'bo', finished: 'bg' }
+const VARIANT_LABEL = { mogspar: 'Møgspar', pirat_bridge: 'Pirat Bridge' }
 
 // The backend keeps naive UTC datetimes; read them as UTC
 function parseUtc(value) {
@@ -23,6 +24,91 @@ function ago(value) {
   const days = Math.round(hours / 24)
   if (days < 60) return `${days} days ago`
   return date.toLocaleDateString()
+}
+
+function stamp(value) {
+  const date = parseUtc(value)
+  if (!date) return '—'
+  return date.toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+}
+
+function GameRow({ g, onDeleted }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+
+  async function handleDelete() {
+    const warning = g.status === 'finished'
+      ? `Delete game ${g.code}? Its rounds and scores go too, and drop out of everyone's statistics.`
+      : `Delete game ${g.code}? It is still ${STATUS_LABEL[g.status].toLowerCase()}, and the players lose it.`
+    if (!confirm(`${warning} This cannot be undone.`)) return
+    setBusy(true)
+    setErr('')
+    try {
+      await api.admin.deleteGame(g.code)
+      onDeleted()
+    } catch (e) {
+      setErr(e.message)
+      setBusy(false)
+    }
+  }
+
+  const dim = { color: 'var(--text-primary)' }
+  return (
+    <div className="card">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 500 }}>
+            <Link to={`/game/${g.code}`} style={{ color: 'inherit' }}>{g.code}</Link>
+            <span className={`bdg ${STATUS_CLASS[g.status]}`} style={{ marginLeft: 6, fontSize: 10 }}>{STATUS_LABEL[g.status]}</span>
+          </div>
+          <div className="txt-s">{VARIANT_LABEL[g.variant]} · GM {g.game_master_username}</div>
+        </div>
+        <button className="btns"
+          style={{ width: 'auto', color: 'var(--red-text)', borderColor: 'var(--red-text)', flexShrink: 0 }}
+          onClick={handleDelete} disabled={busy}>
+          {busy ? '…' : 'Delete'}
+        </button>
+      </div>
+      <div className="txt-s" style={{ marginTop: 8, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 12, rowGap: 2 }}>
+        <span>Players</span><span style={dim}>{g.players.join(', ')}</span>
+        <span>Started</span><span style={dim}>{g.started_at ? stamp(g.started_at) : 'Not started'}</span>
+        <span>Last activity</span><span style={dim}>{stamp(g.last_activity_at)} · {ago(g.last_activity_at)}</span>
+        {g.finished_at && <><span>Finished</span><span style={dim}>{stamp(g.finished_at)}</span></>}
+        <span>Rounds played</span><span style={dim}>{g.rounds_played}</span>
+      </div>
+      {err && <p style={{ fontSize: 12, color: 'var(--red-text)', marginTop: 8 }}>{err}</p>}
+    </div>
+  )
+}
+
+function GamesView() {
+  const [status, setStatus] = useState('active')
+  const [games, setGames] = useState(null)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      setGames(await api.admin.games(status))
+      setError('')
+    } catch (e) {
+      setError(e.message)
+    }
+  }, [status])
+
+  useEffect(() => { setGames(null); load() }, [load])
+
+  return (
+    <>
+      <div className="tabs">
+        <button className={`tab ${status === 'active' ? 'on' : ''}`} onClick={() => setStatus('active')}>Active</button>
+        <button className={`tab ${status === 'finished' ? 'on' : ''}`} onClick={() => setStatus('finished')}>Finished</button>
+      </div>
+      {error && <div className="alt altw">{error}</div>}
+      {games === null && !error && <Spinner className="mt-8" />}
+      {games?.length === 0 && <p className="txt-s" style={{ textAlign: 'center' }}>No {status} games.</p>}
+      {games?.map(g => <GameRow key={g.code} g={g} onDeleted={load} />)}
+    </>
+  )
 }
 
 function UserRow({ u, isMe, onDeleted }) {
@@ -91,6 +177,7 @@ function UserRow({ u, isMe, onDeleted }) {
 
 export default function AdminPage() {
   const { user } = useAuth()
+  const [view, setView] = useState('users')
   const [users, setUsers] = useState(null)
   const [error, setError] = useState('')
 
@@ -112,14 +199,22 @@ export default function AdminPage() {
       <div className="ahead">
         <div>
           <div className="atitle">♠ Admin</div>
-          <div className="asub">{users ? `${users.length} registered users` : 'Registered users'}</div>
+          <div className="asub">{view === 'games' ? 'All games' : users ? `${users.length} registered users` : 'Registered users'}</div>
         </div>
         <Link to="/" className="btns" style={{ width: 'auto', textDecoration: 'none' }}>Back</Link>
       </div>
       <div className="cont">
-        {error && <div className="alt altw">{error}</div>}
-        {users === null && !error && <Spinner className="mt-8" />}
-        {users?.map(u => <UserRow key={u.id} u={u} isMe={u.id === user.id} onDeleted={load} />)}
+        <div className="tabs">
+          <button className={`tab ${view === 'users' ? 'on' : ''}`} onClick={() => { setView('users'); load() }}>Users</button>
+          <button className={`tab ${view === 'games' ? 'on' : ''}`} onClick={() => setView('games')}>Games</button>
+        </div>
+        {view === 'games' ? <GamesView /> : (
+          <>
+            {error && <div className="alt altw">{error}</div>}
+            {users === null && !error && <Spinner className="mt-8" />}
+            {users?.map(u => <UserRow key={u.id} u={u} isMe={u.id === user.id} onDeleted={load} />)}
+          </>
+        )}
       </div>
     </div>
   )

@@ -167,3 +167,93 @@ def test_delete_keeps_history_and_passes_their_games_to_the_admin(client):
     score = client.get(f"/games/{code}/score", headers=bob_h)
     assert score.status_code == 200
     assert "alice" in score.text
+
+
+# ---------------------------------------------------------------------------
+# Games
+
+
+def games_by_code(client, headers, status):
+    resp = client.get(f"/admin/games?status={status}", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return {g["code"]: g for g in resp.json()}
+
+
+def finished_game(client, alice_h, bob_h):
+    code = client.post("/games", headers=alice_h).json()["code"]
+    client.post(f"/games/{code}/join", headers=bob_h)
+    client.post(f"/games/{code}/start", headers=alice_h)
+    client.post(f"/games/{code}/finish", headers=alice_h)
+    return code
+
+
+def test_games_are_admins_only(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    assert client.get("/admin/games?status=active", headers=alice).status_code == 403
+    assert client.delete("/admin/games/ABCDEF", headers=alice).status_code == 403
+
+
+def test_active_lists_lobby_active_and_paused_games_and_finished_lists_finished(client):
+    boss = admin_header(client)
+    active, (alice_h, bob_h) = make_active_game(client, "alice", "bob")
+    lobby = client.post("/games", headers=alice_h).json()["code"]
+    paused = client.post("/games", headers=alice_h).json()["code"]
+    client.post(f"/games/{paused}/join", headers=bob_h)
+    client.post(f"/games/{paused}/start", headers=alice_h)
+    client.post(f"/games/{paused}/abandon", headers=alice_h)
+    finished = finished_game(client, alice_h, bob_h)
+
+    current = games_by_code(client, boss, "active")
+    assert set(current) == {active, lobby, paused}
+    assert current[paused]["status"] == "abandoned"
+    assert set(games_by_code(client, boss, "finished")) == {finished}
+
+
+def test_a_game_shows_its_players_master_and_times(client):
+    boss = admin_header(client)
+    code, (alice_h, bob_h) = make_active_game(client, "alice", "bob")
+    game = games_by_code(client, boss, "active")[code]
+    assert game["game_master_username"] == "alice"
+    assert game["players"] == ["alice", "bob"]
+    assert game["started_at"] is not None
+    assert game["last_activity_at"] >= game["started_at"]
+    assert game["rounds_played"] == 0
+
+
+def test_a_game_in_the_lobby_has_not_started(client):
+    boss = admin_header(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    code = client.post("/games", headers=alice).json()["code"]
+    game = games_by_code(client, boss, "active")[code]
+    assert game["started_at"] is None
+    assert game["last_activity_at"] is not None
+
+
+def test_last_activity_follows_bids(client, clock):
+    boss = admin_header(client)
+    code, (alice_h, bob_h) = make_active_game(client, "alice", "bob")
+    before = games_by_code(client, boss, "active")[code]["last_activity_at"]
+    clock.advance(hours=1)
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice_h)
+    assert client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=alice_h).status_code in (200, 201)
+    after = games_by_code(client, boss, "active")[code]["last_activity_at"]
+    assert after > before
+
+
+def test_status_must_be_active_or_finished(client):
+    boss = admin_header(client)
+    assert client.get("/admin/games?status=lobby", headers=boss).status_code == 422
+
+
+def test_admin_deletes_a_game(client):
+    boss = admin_header(client)
+    code, (alice_h, _) = make_active_game(client, "alice", "bob")
+    assert client.delete(f"/admin/games/{code}", headers=boss).status_code == 200
+    assert code not in games_by_code(client, boss, "active")
+    assert client.get(f"/games/{code}", headers=alice_h).status_code == 404
+    assert users_by_name(client, boss)["alice"]["current_games"] == []
+
+
+def test_deleting_an_unknown_game_is_404(client):
+    boss = admin_header(client)
+    assert client.delete("/admin/games/NOPE00", headers=boss).status_code == 404
