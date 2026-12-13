@@ -49,6 +49,19 @@ def test_register_duplicate_email(client):
     assert "email" in resp.json()["detail"].lower()
 
 
+def test_register_email_differing_only_in_case(client):
+    register(client)
+    resp = register(client, {**ALICE, "username": "alice2", "email": "Alice@Example.COM"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Email already registered"
+
+
+def test_register_refuses_at_sign_in_username(client):
+    resp = register(client, {**ALICE, "username": "alice@home"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == 'Username cannot contain "@"'
+
+
 def test_register_short_username(client):
     assert register(client, {**ALICE, "username": "ab"}).status_code == 422
 
@@ -84,6 +97,40 @@ def test_login_wrong_password(client):
 
 def test_login_unknown_user(client):
     assert login(client, username="nobody").status_code == 401
+
+
+def test_login_with_email(client):
+    register(client)
+    resp = login(client, username="alice@example.com")
+    assert resp.status_code == 200
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {resp.json()['access_token']}"})
+    assert me.json()["username"] == "alice"
+
+
+def test_login_with_email_ignores_case(client):
+    register(client)
+    assert login(client, username="ALICE@Example.com").status_code == 200
+
+
+def test_every_failed_login_gets_the_same_error(client):
+    register(client)
+    failures = [
+        login(client, username="nobody"),
+        login(client, username="alice", password="wrongpassword"),
+        login(client, username="nobody@example.com"),
+        login(client, username="alice@example.com", password="wrongpassword"),
+    ]
+    for resp in failures:
+        assert resp.status_code == 401
+        assert resp.json() == {"detail": "Incorrect username, email or password"}
+
+
+def test_register_stores_email_in_lowercase(client):
+    register(client, {**ALICE, "username": "bob", "email": "Bob@Example.com"})
+    resp = login(client, username="bob@example.com")
+    assert resp.status_code == 200
+    me = client.get("/auth/me", headers={"Authorization": f"Bearer {resp.json()['access_token']}"})
+    assert me.json()["email"] == "bob@example.com"
 
 
 # ---------------------------------------------------------------------------

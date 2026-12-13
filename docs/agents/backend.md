@@ -4,7 +4,7 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 
 ## Layout
 
-- FastAPI + SQLAlchemy 2 (typed `Mapped[...]` models) on SQLite. `main.py` wires the app: CORS, the rate limiter, the routers, `/health`, and on start-up `Base.metadata.create_all` plus the `_MIGRATIONS` list.
+- FastAPI + SQLAlchemy 2 (typed `Mapped[...]` models) on SQLite. `main.py` wires the app: CORS, the rate limiter, the routers, `/health`, and on start-up the start-up check (`startup_check.py`), then `Base.metadata.create_all` plus the `_MIGRATIONS` list.
 - `config.py`: every setting from the environment (`Settings`, pydantic-settings). `database.py`: `engine`, `SessionLocal`, `Base`, and the `get_db` dependency. `limiter.py`: the shared slowapi `limiter`.
 - `models.py`: all tables. `schemas.py`: request and response models, with `from_game` / `from_round` / `from_player` / `from_game_player` classmethods that turn ORM rows into responses. `stats.py` keeps its own response models at the top of the router.
 - `routers/`: one module per area, each an `APIRouter` with its prefix. In production nginx strips `/api`, so `/api/games/X` reaches `/games/X`.
@@ -33,7 +33,7 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 
 | Router | Endpoints |
 |---|---|
-| `auth.py` (`/auth`) | `GET /config` (invite code needed?), `POST /register` (5/min), `POST /login` (form data, 10/min), `GET /me` |
+| `auth.py` (`/auth`) | `GET /config` (invite code needed?), `POST /register` (5/min), `POST /login` (form data, username or email, 10/min), `GET /me` |
 | `games.py` (`/games`) | list mine, create, get; lobby (GM only, before start): `join`, `gm-add` (by name, creates the Player), remove, `reorder`, `dealer`, `max-cards`, `variant`; `start` (≥ 2 players), `abandon` / `resume`, delete |
 | `rounds.py` (`/games/{code}`) | `POST rounds` (GM), `GET rounds/{n}`, `bid` (a Player's own), `gm-bid` (GM for anyone), `results` (GM, POST and GET), `GET score` (scoreboard), `POST finish` |
 | `players.py` (`/players`) | search by username prefix (for `gm-add`) |
@@ -46,6 +46,12 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
 - A broken rule is `HTTPException(400, detail="English sentence")`; the frontend shows `detail` as is. Not found is 404, not allowed 403.
 - Input checks that need no database go in the schema (`field_validator`); checks against game state go in the endpoint.
 - Rate limits: `@limiter.limit(...)` on the endpoint, with `request: Request` as a parameter. Tests set `TESTING=1`, which raises the limits.
+
+## Logging in
+
+- `POST /auth/login` takes a username or an email in its `username` field: input with "@" is matched against emails (lowercased first), anything else against usernames. Every failed login, unknown or wrong password, gets the same 401 `Incorrect username, email or password`.
+- That rests on two rules `POST /auth/register` enforces: a username can't contain "@" (400, in the endpoint so the frontend gets a readable `detail`), and the email is stored in lowercase (`UserCreate`), so an email differing only in case is "already registered".
+- The start-up check, `check_user_data` in `startup_check.py`, runs first in `lifespan`, before `create_all` and the migrations. If any User's email isn't lowercase or any username contains "@", it logs which rule failed and for which Users, and raises `UserDataCheckFailed`, so the app doesn't start until the data is fixed by hand. It only reads; a database without a `users` table passes. A new rule that login or register relies on, and that old rows might break, belongs there too.
 
 ## Schema changes
 

@@ -32,6 +32,10 @@ def auth_config():
 def register(request: Request, body: UserCreate, db: Session = Depends(get_db)):
     if settings.invite_code and body.invite_code != settings.invite_code:
         raise HTTPException(status_code=403, detail="Invalid invite code")
+    # Checked here rather than in the schema so the frontend gets a 400 with a readable detail.
+    # Login tells usernames from emails by the "@".
+    if "@" in body.username:
+        raise HTTPException(status_code=400, detail='Username cannot contain "@"')
     if db.query(User).filter(User.username == body.username).first():
         raise HTTPException(status_code=400, detail="Username already taken")
     if db.query(User).filter(User.email == body.email).first():
@@ -60,11 +64,15 @@ def register(request: Request, body: UserCreate, db: Session = Depends(get_db)):
 @router.post("/login", response_model=Token)
 @limiter.limit(_LOGIN_LIMIT)
 def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    user = db.query(User).filter(User.username == form.username).first()
+    # Usernames can't contain "@" and emails are stored in lowercase, so this is unambiguous.
+    if "@" in form.username:
+        user = db.query(User).filter(User.email == form.username.lower()).first()
+    else:
+        user = db.query(User).filter(User.username == form.username).first()
     if not user or not verify_password(form.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail="Incorrect username, email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not user.is_active:
