@@ -51,6 +51,7 @@ class UserResponse(BaseModel):
     is_active: bool
     email_verified: bool
     pending_email: str | None = None   # a new address waiting for its verify link to be opened
+    verify_link_sent: bool = False     # a verify link that still works is out
     created_at: datetime
 
     model_config = {"from_attributes": True}

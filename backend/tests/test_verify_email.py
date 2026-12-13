@@ -253,3 +253,42 @@ def test_a_resend_that_failed_to_send_does_not_count(client, mailbox):
     mailbox.fail_sending(False)
 
     assert resend(client, headers).status_code == 200
+
+
+# `verify_link_sent` on /auth/me: whether a working verify link is out, so the "check your
+# email" screen doesn't claim a mail was sent to a User who never got one (a User from before
+# verification existed, or one whose mail failed at sign-up).
+
+def test_a_user_whose_sign_up_mail_failed_has_no_verify_link_out(client, mailbox):
+    mailbox.fail_sending()
+    register(client)
+    mailbox.fail_sending(False)
+
+    me = client.get("/auth/me", headers=login_header(client)).json()
+
+    assert me["email_verified"] is False
+    assert me["verify_link_sent"] is False
+
+
+def test_a_new_user_has_a_verify_link_out(client):
+    register(client)
+    me = client.get("/auth/me", headers=login_header(client)).json()
+    assert me["verify_link_sent"] is True
+
+
+def test_resend_puts_a_verify_link_out(client, mailbox):
+    mailbox.fail_sending()
+    register(client)
+    mailbox.fail_sending(False)
+    headers = login_header(client)
+
+    client.post("/auth/resend-verification", headers=headers)
+
+    assert client.get("/auth/me", headers=headers).json()["verify_link_sent"] is True
+
+
+def test_an_expired_verify_link_is_not_out(client, clock):
+    register(client)
+    clock.advance(days=3)
+    me = client.get("/auth/me", headers=login_header(client)).json()
+    assert me["verify_link_sent"] is False

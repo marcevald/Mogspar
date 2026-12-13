@@ -117,6 +117,21 @@ def redeem(db: Session, token: str, purpose: EmailLinkPurpose) -> EmailLink:
     return link
 
 
+def verify_link_out(db: Session, user: User) -> bool:
+    """Whether the User has a verify link that still works: unused, not superseded, unexpired.
+
+    False for a User from before verification existed, or whose mail failed, so the "check
+    your email" screen doesn't claim a mail was sent.
+    """
+    return db.query(EmailLink.id).filter(
+        EmailLink.user_id == user.id,
+        EmailLink.purpose == EmailLinkPurpose.verify,
+        EmailLink.used_at.is_(None),
+        EmailLink.superseded_at.is_(None),
+        EmailLink.expires_at > clock.now(),
+    ).first() is not None
+
+
 def pending_email(db: Session, user: User) -> str | None:
     """The new address of the User's email change still waiting for its link to be opened, or None.
 

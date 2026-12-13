@@ -132,6 +132,7 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
 def me(current_user: User = Depends(get_logged_in_user), db: Session = Depends(get_db)):
     response = UserResponse.model_validate(current_user)
     response.pending_email = email_links.pending_email(db, current_user)
+    response.verify_link_sent = email_links.verify_link_out(db, current_user)
     return response
 
 

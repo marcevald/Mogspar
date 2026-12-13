@@ -22,6 +22,7 @@ export default function CheckEmailPage() {
     try {
       const { sent_to } = await api.auth.resendVerification()
       setNotice({ kind: 'sent', text: `A new link is on its way to ${sent_to}.` })
+      refreshUser().catch(() => {})
     } catch (err) {
       setNotice({ kind: 'error', text: err.message })
     } finally {
@@ -34,12 +35,23 @@ export default function CheckEmailPage() {
       <div style={{ padding: '0 24px', width: '100%' }}>
         <PageHeader />
 
+        {/* No working link is out for a User from before verification existed, or whose link
+            expired or whose mail failed: say so, rather than claim a mail was sent. */}
         <div className="alt alti">
-          <p className="font-display" style={{ fontSize: 18, fontWeight: 500, marginBottom: 4 }}>Check your email</p>
-          <p>
-            We sent a link to <strong>{user.pending_email ?? user.email}</strong>. Open it to verify
-            your email address, then come back here.
+          <p className="font-display" style={{ fontSize: 18, fontWeight: 500, marginBottom: 4 }}>
+            {user.verify_link_sent ? 'Check your email' : 'Verify your email'}
           </p>
+          {user.verify_link_sent ? (
+            <p>
+              We sent a link to <strong>{user.pending_email ?? user.email}</strong>. Open it to verify
+              your email address, then come back here.
+            </p>
+          ) : (
+            <p>
+              Before you carry on, verify your email address. We will send a link
+              to <strong>{user.pending_email ?? user.email}</strong>.
+            </p>
+          )}
         </div>
 
         {notice.kind === 'sent' && <div className="alt alto">{notice.text}</div>}
@@ -52,13 +64,14 @@ export default function CheckEmailPage() {
             onSent={(sentTo) => {
               setCorrecting(false)
               setNotice({ kind: 'sent', text: `A new link is on its way to ${sentTo}.` })
+              refreshUser().catch(() => {})
             }}
             onCancel={() => setCorrecting(false)}
           />
         ) : (
           <>
             <button className="btnp" onClick={handleResend} disabled={sending}>
-              {sending ? 'Sending…' : 'Resend the link'}
+              {sending ? 'Sending…' : user.verify_link_sent ? 'Resend the link' : 'Send me the link'}
             </button>
             <div style={{ textAlign: 'center', marginTop: 10 }}>
               <button
