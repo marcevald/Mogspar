@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext'
 import { api } from '../api'
 import Spinner from '../components/Spinner'
 import StepperRow from '../components/StepperRow'
+import NoConnectionScreen from '../components/NoConnectionScreen'
+import { useUnreachable } from '../connection'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -48,6 +50,7 @@ export default function GamePage() {
   const [tab, setTab] = useState('round')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const unreachable = useUnreachable()
 
   const refresh = useCallback(async () => {
     try {
@@ -71,7 +74,8 @@ export default function GamePage() {
         }
       }
     } catch (e) {
-      setError(e.message)
+      // No connection: keep showing the last state (the banner says so) and poll again
+      if (!e.unreachable) setError(e.message)
     } finally {
       setLoading(false)
     }
@@ -105,7 +109,7 @@ export default function GamePage() {
       <button className="btns" onClick={() => navigate('/')}>← Back home</button>
     </div>
   )
-  if (!game) return null
+  if (!game) return unreachable ? <NoConnectionScreen /> : null
 
   const isGM = game.game_master_id === user?.id
   const numPlayers = game.players.length
@@ -115,6 +119,8 @@ export default function GamePage() {
       <GameHeader game={game} activeRound={activeRound} navigate={navigate} />
 
       <div className="cont" style={{ padding: game.status === 'lobby' ? 14 : 14 }}>
+        {/* Every action is disabled while there's no connection; the Scores tab only reads */}
+        <fieldset className="netlock" disabled={unreachable}>
         {tab === 'round' && (
           game.status === 'lobby'
             ? <LobbyView game={game} isGM={isGM} refresh={refresh} navigate={navigate} />
@@ -132,11 +138,12 @@ export default function GamePage() {
                 user={user}
               />
         )}
-        {tab === 'scores' && (
-          <ScoresTab scoreboard={scoreboard} game={game} activeRound={activeRound} />
-        )}
         {tab === 'info' && (
           <GameInfoTab game={game} user={user} isGM={isGM} refresh={refresh} navigate={navigate} />
+        )}
+        </fieldset>
+        {tab === 'scores' && (
+          <ScoresTab scoreboard={scoreboard} game={game} activeRound={activeRound} />
         )}
       </div>
 

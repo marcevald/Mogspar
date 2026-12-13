@@ -1,4 +1,51 @@
+import { isGatewayStatus, reportReachable, reportUnreachable } from './connection'
+
 const BASE = '/api'
+
+// A request with no answer by then counts as no connection: Wi-Fi without internet, or a
+// backend that's gone, can otherwise keep a request hanging for a minute
+const TIMEOUT_MS = 10000
+// While the server can't be reached, /health is tried this often (connection.js)
+const RETRY_MS = 3000
+
+// fetch, and tell connection.js whether the server answered. With no answer (no network, a
+// timeout, or a 502 while the backend restarts) it throws an Error with `unreachable: true`.
+// Nothing is sent again by itself: a timed-out action may still have reached the server, and
+// the next poll shows whether it did.
+async function send(url, init) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
+  let res
+  try {
+    res = await fetch(url, { ...init, signal: controller.signal })
+  } catch {
+    noAnswer()
+    throw Object.assign(new Error('No connection'), { unreachable: true })
+  } finally {
+    clearTimeout(timer)
+  }
+  if (isGatewayStatus(res.status)) {
+    noAnswer()
+    throw Object.assign(new Error('No connection'), { status: res.status, unreachable: true })
+  }
+  reportReachable()
+  return res
+}
+
+let retryTimer = null
+
+function noAnswer() {
+  reportUnreachable()
+  if (retryTimer) return
+  retryTimer = setTimeout(async () => {
+    retryTimer = null
+    try {
+      await send(`${BASE}/health`, { cache: 'no-store' }) // an answer reports reachable
+    } catch {
+      // still no answer: send has already scheduled the next try
+    }
+  }, RETRY_MS)
+}
 
 function getToken() {
   return localStorage.getItem('token')
@@ -11,7 +58,7 @@ async function request(method, path, body = undefined, auth = true) {
     if (token) headers['Authorization'] = `Bearer ${token}`
   }
 
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await send(`${BASE}${path}`, {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -35,7 +82,7 @@ export const api = {
 
     login: async (username, password) => {
       const form = new URLSearchParams({ username, password })
-      const res = await fetch(`${BASE}/auth/login`, { method: 'POST', body: form })
+      const res = await send(`${BASE}/auth/login`, { method: 'POST', body: form })
       if (!res.ok) {
         const err = await res.json().catch(() => ({ detail: 'Login failed' }))
         throw Object.assign(new Error(err.detail ?? 'Login failed'), { status: res.status })

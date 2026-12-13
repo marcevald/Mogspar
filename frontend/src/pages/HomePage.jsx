@@ -5,6 +5,7 @@ import { api } from '../api'
 import Spinner from '../components/Spinner'
 import StatsView from '../components/StatsView'
 import ChangeEmailForm from '../components/ChangeEmailForm'
+import InstallCard from '../components/InstallCard'
 import usePolling from '../hooks/usePolling'
 
 export default function HomePage() {
@@ -15,15 +16,20 @@ export default function HomePage() {
   const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState('home')
   const [changingEmail, setChangingEmail] = useState(false)
-  useEffect(() => {
-    api.games.list().then(setGames).catch(() => {}).finally(() => setLoading(false))
-  }, [])
+  // Without a connection the list stays loading (not "No games yet") until a poll gets through
+  function loadGames() {
+    api.games.list()
+      .then(g => { setGames(g); setLoading(false) })
+      .catch(e => { if (!e.unreachable) setLoading(false) })
+  }
+
+  useEffect(loadGames, [])
 
   usePolling(() => {
     // While an email change waits for its link, also re-read `/auth/me`, so the new
     // address shows once the link has been opened (in this browser or another)
     if (user?.pending_email) refreshUser().catch(() => {})
-    api.games.list().then(setGames).catch(() => {})
+    loadGames()
   }, 10000, 60000)
 
   const activeGames = games.filter(g => g.status === 'lobby' || g.status === 'active' || g.status === 'abandoned')
@@ -65,6 +71,7 @@ export default function HomePage() {
       <div className="cont">
         {tab === 'home' && (
           <>
+            <InstallCard />
 
             {loading ? (
               <Spinner className="mt-8" />

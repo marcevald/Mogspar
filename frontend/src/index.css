@@ -474,6 +474,30 @@
     letter-spacing: 1px;
   }
 
+  /* App-wide bars above every page: no connection, new version (App.jsx) */
+  .sysbars {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    max-width: 440px;
+    margin: 0 auto;
+  }
+  .sysbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .sysbar-off { background: var(--amber-bg); color: var(--amber-text); border-bottom: 0.5px solid var(--amber); }
+  .sysbar-upd { background: var(--info-bg); color: var(--info-text); border-bottom: 0.5px solid var(--info-text); }
+
+  /* Wraps a game's actions: disabled (every button inside) while there's no connection */
+  .netlock { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .netlock:disabled { opacity: .55; }
+
   /* Utility */
   .txt-s { font-size: 12px; color: var(--text-secondary); }
   .txt-lnk { font-size: 13px; font-weight: 500; color: var(--accent); cursor: pointer; background: none; border: none; font-family: inherit; }
