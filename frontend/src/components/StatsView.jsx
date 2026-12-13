@@ -14,6 +14,33 @@ function formatSkill(n) {
   return `${sign}${n.toFixed(1)}%`
 }
 
+// What the skill % is: the backend's skill_score (_compute_stats_for_games), in words.
+// Folded up by default, next to every place the figure is shown.
+function SkillExplainer() {
+  return (
+    <details className="explain">
+      <summary>What does the skill % mean?</summary>
+      <p>
+        Skill is how much better or worse you score than the others at your table, round by round.
+      </p>
+      <ol>
+        <li>
+          Each round, your score is placed on a scale from 0% (the worst score possible that round)
+          to 100% (the best possible). In a 10-card round of Møgspar that runs from −10 to +20.
+        </li>
+        <li>Your place on that scale, minus the table's average place, is your skill for the round.</li>
+        <li>Your skill % is the average over all your rounds.</li>
+      </ol>
+      <p>
+        So +5% means you usually finish a round 5 points above the table's average on that scale;
+        0% is average, and below 0 is behind the table. Because every round is scaled to what was
+        possible in it, a 1-card round counts as much as a 13-card one, and it's fair between
+        players with many or few games. The leaderboard is ranked by it.
+      </p>
+    </details>
+  )
+}
+
 export default function StatsView() {
   const [tab, setTab] = useState('leaderboard')
   const [variant, setVariant] = useState(null) // null = all variants
@@ -167,8 +194,9 @@ function LeaderboardList({ data }) {
   return (
     <>
       <div className="txt-s" style={{ marginBottom: 6 }}>
-        {data.games_count} game{data.games_count !== 1 ? 's' : ''}
+        {data.games_count} game{data.games_count !== 1 ? 's' : ''} · ranked by skill
       </div>
+      <SkillExplainer />
       <div className="csect">
         {entries.map((e, i) => (
           <div key={e.username} className="strow">
@@ -455,6 +483,7 @@ function MyStats({ variant }) {
           <StatCell label="Worst round" value={stats.worst_round_score} accent={stats.worst_round_score < 0 ? 'var(--red-text)' : undefined} />
         )}
       </div>
+      {stats.rounds_played > 0 && <SkillExplainer />}
 
       {stats.recent_games.length > 0 && (
         <>
