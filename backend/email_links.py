@@ -16,6 +16,7 @@ from config import settings
 from models import EmailLink, EmailLinkPurpose, User
 
 VERIFY_LINK_LIFETIME = timedelta(hours=48)
+RESET_LINK_LIFETIME = timedelta(hours=1)
 
 
 class InvalidLink(Exception):
@@ -83,5 +84,22 @@ def send_verify_link(db: Session, user: User) -> None:
             f"{link}\n\n"
             f"The link works once and expires in {VERIFY_LINK_LIFETIME.total_seconds() / 3600:.0f} hours. "
             "If you didn't sign up for Møgspar, you can ignore this email.\n"
+        ),
+    )
+
+
+def send_reset_link(db: Session, user: User) -> None:
+    """Mail the User a new reset link. Raises `mail.MailError` if it can't be sent."""
+    token = _create(db, user, EmailLinkPurpose.reset, RESET_LINK_LIFETIME)
+    link = f"{settings.app_base_url}/reset-password?token={token}"
+    mail.send_email(
+        to=user.email,
+        subject="Reset your Møgspar password",
+        body=(
+            f"Hi {user.username},\n\n"
+            "Open this link to choose a new password:\n\n"
+            f"{link}\n\n"
+            f"The link works once and expires in {RESET_LINK_LIFETIME.total_seconds() / 3600:.0f} hour. "
+            "If you didn't ask to reset your password, you can ignore this email.\n"
         ),
     )

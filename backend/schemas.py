@@ -35,9 +35,14 @@ class UserCreate(BaseModel):
     @field_validator("password")
     @classmethod
     def password_valid(cls, v: str) -> str:
-        if len(v) < 8:
-            raise ValueError("password must be at least 8 characters")
-        return v
+        return _password_valid(v)
+
+
+def _password_valid(v: str) -> str:
+    """The password rules, for every form that sets one."""
+    if len(v) < 8:
+        raise ValueError("password must be at least 8 characters")
+    return v
 
 
 class UserResponse(BaseModel):
@@ -57,6 +62,25 @@ class VerifyEmailRequest(BaseModel):
 
 class EmailVerified(BaseModel):
     email_verified: bool = True
+
+
+class ForgotPasswordRequest(BaseModel):
+    identifier: str = Field(min_length=1, max_length=255)  # a username or an email, as at login
+
+
+class ForgotPasswordReply(BaseModel):
+    # The same whether or not an account matches, so the reply doesn't tell who has one
+    detail: str = "If an account matches, we have sent a link to reset the password to its email."
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+    new_password: str
+
+    @field_validator("new_password")
+    @classmethod
+    def password_valid(cls, v: str) -> str:
+        return _password_valid(v)
 
 
 class Token(BaseModel):
