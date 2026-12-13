@@ -11,6 +11,7 @@ from auth import get_current_user
 from database import get_db
 from models import Game, GamePlayer, GameStatus, Player, User
 from schemas import (
+    CreateGameRequest,
     DealerRequest,
     GameResponse,
     GmAddPlayerRequest,
@@ -65,11 +66,14 @@ def list_games(
 
 @router.post("", response_model=GameResponse, status_code=status.HTTP_201_CREATED)
 def create_game(
+    body: CreateGameRequest | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    """A new game in the lobby, with the creator as GM. Without a body it is Møgspar."""
+    variant = body.variant if body else CreateGameRequest().variant
     code = _generate_code(db)
-    game = Game(code=code, game_master_id=current_user.id)
+    game = Game(code=code, game_master_id=current_user.id, variant=variant)
     db.add(game)
     db.flush()
 

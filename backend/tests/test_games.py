@@ -33,6 +33,20 @@ def test_create_game_requires_auth(client):
     assert client.post("/games").status_code == 401
 
 
+def test_create_game_with_a_variant(client):
+    headers = register_and_login(client)
+    resp = client.post("/games", json={"variant": "pirat_bridge"}, headers=headers)
+    assert resp.status_code == 201
+    code = resp.json()["code"]
+    assert client.get(f"/games/{code}", headers=headers).json()["variant"] == "pirat_bridge"
+
+
+def test_create_game_with_an_unknown_variant_rejected(client):
+    headers = register_and_login(client)
+    resp = client.post("/games", json={"variant": "whist"}, headers=headers)
+    assert resp.status_code == 422
+
+
 def test_create_game_sets_creator_as_game_master(client):
     headers = register_and_login(client)
     me = client.get("/auth/me", headers=headers).json()

@@ -146,7 +146,7 @@ export default function HomePage() {
         )}
       </main>
 
-      {tab === 'home' && <StartOrJoin onOpen={open} />}
+      {tab === 'home' && <StartOrJoin onOpen={open} onNew={() => navigate('/new')} />}
 
       <BottomNav label="Main" items={NAV} active={tab} onChange={setTab} />
     </div>
@@ -154,10 +154,9 @@ export default function HomePage() {
 }
 
 // The dock on Home: join a game by its code, or start a new one
-function StartOrJoin({ onOpen }) {
+function StartOrJoin({ onOpen, onNew }) {
   const [code, setCode] = useState('')
   const [joining, setJoining] = useState(false)
-  const [creating, setCreating] = useState(false)
   const [err, setErr] = useState('')
 
   async function handleJoin(e) {
@@ -174,18 +173,6 @@ function StartOrJoin({ onOpen }) {
       if (e.status === 400 && e.message === 'Already in this game') onOpen(wanted)
       else setErr(e.message)
       setJoining(false)
-    }
-  }
-
-  async function handleCreate() {
-    setErr('')
-    setCreating(true)
-    try {
-      const game = await api.games.create()
-      onOpen(game.code)
-    } catch (e) {
-      setErr(e.message)
-      setCreating(false)
     }
   }
 
@@ -210,9 +197,9 @@ function StartOrJoin({ onOpen }) {
         </button>
       </form>
       {err && <div className="dock-hint bad" role="alert">{err}</div>}
-      <button type="button" className="btnp" onClick={handleCreate} disabled={creating}>
+      <button type="button" className="btnp" onClick={onNew}>
         <IconPlus />
-        {creating ? 'Creating…' : 'New game'}
+        New game
       </button>
     </section>
   )

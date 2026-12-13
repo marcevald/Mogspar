@@ -101,7 +101,7 @@ export const api = {
 
   games: {
     list: () => request('GET', '/games'),
-    create: () => request('POST', '/games'),
+    create: (variant) => request('POST', '/games', { variant }),
     get: (code) => request('GET', `/games/${code}`),
     join: (code) => request('POST', `/games/${code}/join`),
     start: (code) => request('POST', `/games/${code}/start`),

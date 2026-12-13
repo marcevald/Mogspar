@@ -187,6 +187,10 @@ class SetVariantRequest(BaseModel):
     variant: GameVariant
 
 
+class CreateGameRequest(BaseModel):
+    variant: GameVariant = GameVariant.mogspar
+
+
 class GmAddPlayerRequest(BaseModel):
     username: str
 

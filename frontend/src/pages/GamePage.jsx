@@ -268,7 +268,8 @@ function LobbyView({ game, isGM, refresh, navigate }) {
   const absoluteMax = Math.floor(52 / Math.max(game.players.length, 1))
   const [userSet, setUserSet] = useState(game.max_cards_override != null)
   const [customMax, setCustomMax] = useState(() => game.max_cards_override ?? absoluteMax)
-  const [variant, setVariant] = useState(game.variant ?? 'mogspar')
+  const variant = game.variant ?? 'mogspar'
+  const [switching, setSwitching] = useState(false)
   const [starting, setStarting] = useState(false)
   const [err, setErr] = useState('')
 
@@ -336,6 +337,20 @@ function LobbyView({ game, isGM, refresh, navigate }) {
     }
   }
 
+  // Chosen on the New game screen; switching here saves at once, so every player sees it
+  async function handleSwitchVariant() {
+    setErr('')
+    setSwitching(true)
+    try {
+      await api.games.setVariant(game.code, variant === 'pirat_bridge' ? 'mogspar' : 'pirat_bridge')
+      await refresh()
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setSwitching(false)
+    }
+  }
+
   async function handleStart() {
     if (!dealerUsername) { setErr('Pick a dealer before starting: tap ☆ next to their name.'); return }
     setErr('')
@@ -345,7 +360,6 @@ function LobbyView({ game, isGM, refresh, navigate }) {
       await api.games.setDealer(game.code, dealerUsername)
       const defaultMax = Math.floor(52 / order.length)
       if (customMax !== defaultMax) await api.games.setMaxCards(game.code, customMax)
-      await api.games.setVariant(game.code, variant)
       await api.games.start(game.code)
       await refresh()
     } catch (e) {
@@ -372,10 +386,12 @@ function LobbyView({ game, isGM, refresh, navigate }) {
 
       {isGM && (
         <div className="card">
-          <div className="clbl" style={{ textAlign: 'left' }}>Game variant</div>
-          <div className="tabs" style={{ marginBottom: 8 }}>
-            <button className={`tab ${variant === 'mogspar' ? 'on' : ''}`} onClick={() => setVariant('mogspar')}>Møgspar</button>
-            <button className={`tab ${variant === 'pirat_bridge' ? 'on' : ''}`} onClick={() => setVariant('pirat_bridge')}>Pirat Bridge</button>
+          <div className="clbl" style={{ textAlign: 'left' }}>Game</div>
+          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
+            <span className="lora" style={{ fontSize: 20, fontWeight: 600 }}>{variant === 'pirat_bridge' ? 'Pirat Bridge' : 'Møgspar'}</span>
+            <button type="button" className="txt-lnk" style={{ padding: 0 }} onClick={handleSwitchVariant} disabled={switching}>
+              {switching ? 'Switching…' : `Switch to ${variant === 'pirat_bridge' ? 'Møgspar' : 'Pirat Bridge'}`}
+            </button>
           </div>
           <div className="txt-s">
             {variant === 'pirat_bridge'
