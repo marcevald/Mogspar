@@ -65,21 +65,25 @@ What moves is one SQLite file. The app is down from step 2 to step 6, about 15 m
    docker compose -f docker-compose.prod.yml build
    ```
 
-2. On the desktop (PowerShell, in `D:\dev\mogspar`), stop the backend and copy the database out of the volume `mogspar_mogspar_db`. After a clean stop the file is complete on its own.
+2. On the desktop (PowerShell, in `D:\dev\mogspar`), stop the backend and copy the database out of the volume `mogspar_mogspar_db`.
+
+   The desktop's database is in WAL mode, and the backend's stop does not fold `mogspar.db-wal` back into `mogspar.db`: on 2026-12-13 the `-wal` held the last game's final rounds. Copying `mogspar.db` alone loses them. So copy all three files out (read-only, the volume is not changed), then let SQLite merge them into one file, in normal (non-WAL) mode:
 
    ```
    docker compose -f docker-compose.prod.yml stop backend
-   docker run --rm -v mogspar_mogspar_db:/data -v D:/:/out alpine sh -c 'ls -la /data && cp /data/mogspar.db /out/mogspar-moved.db'
+   mkdir D:\mogspar-move
+   docker run --rm -v mogspar_mogspar_db:/data:ro -v D:/mogspar-move:/out alpine sh -c 'cp -p /data/mogspar.db* /out/ && ls -la /out'
+   docker run --rm -v D:/mogspar-move:/w python:3.12-slim python -I -c "import sqlite3; s=sqlite3.connect('/w/mogspar.db'); d=sqlite3.connect('/w/mogspar-moved.db'); s.backup(d); s.close(); d.execute('PRAGMA journal_mode=DELETE'); print(d.execute('PRAGMA integrity_check').fetchone()[0], d.execute('select count(*) from trick_results').fetchone()[0])"
    ```
 
-   The `ls` must show no `mogspar.db-wal` or `mogspar.db-journal` next to `mogspar.db`; if it does, the backend didn't stop cleanly: start and stop it again.
+   The last command prints `ok` and the number of trick results.
 
 3. Copy it to the VPS and check it arrived unchanged; the two hashes must match:
 
    ```
-   scp D:\mogspar-moved.db administrator@85.190.126.168:/tmp/
-   certutil -hashfile D:\mogspar-moved.db SHA256   # on the desktop
-   sha256sum /tmp/mogspar-moved.db                 # on the VPS
+   scp D:\mogspar-move\mogspar-moved.db administrator@85.190.126.168:/tmp/
+   certutil -hashfile D:\mogspar-move\mogspar-moved.db SHA256   # on the desktop
+   sha256sum /tmp/mogspar-moved.db                              # on the VPS
    ```
 
 4. On the VPS, keep a copy in the backups folder and put it in place as the database before the first start:
@@ -190,8 +194,10 @@ As of 2026-12-13, Kuverter's backups never reached Drive: its `gdrive` remote wa
 docker compose -f docker-compose.prod.yml stop backend
 docker compose -f docker-compose.prod.yml run --rm --no-deps \
   -v /srv/mogspar/backups/<the backup>.db:/restore.db:ro \
-  --entrypoint cp backend /restore.db /app/data/mogspar.db
+  --entrypoint sh backend -c 'rm -f /app/data/mogspar.db-wal /app/data/mogspar.db-shm /app/data/mogspar.db-journal && cp /restore.db /app/data/mogspar.db'
 docker compose -f docker-compose.prod.yml start backend
 ```
+
+The `rm` matters: a `-wal` or `-journal` left over from the old database would be applied to the restored one and corrupt it.
 
 From Drive, first `rclone copy mogspar:<the backup>.db /srv/mogspar/backups/`.
