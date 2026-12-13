@@ -20,7 +20,7 @@ The repo is cloned to `/srv/mogspar/app`. Every `docker compose` command below r
 
 Before the move, the app ran on Marc's desktop from `D:\dev\mogspar` with nginx + certbot and ports 80/443 forwarded by the home router. That setup is the tag `desktop-hosting`; the way back is in *Rolling back to the desktop*.
 
-On the desktop, the running nginx bind-mounts `D:\dev\mogspar\nginx\nginx.conf`, so that folder must stay on `master` (or `desktop-hosting`) until the desktop's stack is retired. Work on this branch in a separate worktree, e.g. `D:\dev\mogspar-vps`, never by switching branches in `D:\dev\mogspar`.
+On the desktop, the running nginx bind-mounts `D:\dev\mogspar\nginx\nginx.conf`, and that file is now the VPS's HTTP-only config. The desktop's stack no longer serves anything (DNS points at the tunnel); to start it again, check out `desktop-hosting` first (*Rolling back*).
 
 ## The VPS
 
@@ -31,7 +31,6 @@ sudo mkdir -p /srv/mogspar/backups
 sudo chown administrator:administrator /srv/mogspar /srv/mogspar/backups
 git clone https://github.com/marcevald/Mogspar.git /srv/mogspar/app
 cd /srv/mogspar/app
-git checkout vps-cloudflare-tunnel   # until it is merged
 ```
 
 The backups folder belongs to uid 1000, which is both `administrator` on the VPS and `appuser` in the container (pinned in `backend/Dockerfile.prod`), so the backup service can write it and `administrator` can read it.
@@ -104,14 +103,14 @@ What moves is one SQLite file. The app is down from step 2 to step 6, about 15 m
 
 6. Open `https://spil.eltonevald.dk`: sign in, check the past games and the statistics are there, and that a new game can be created. On the VPS, `docker compose -f docker-compose.prod.yml logs backup` shows the first backup, written at start-up.
 
-7. Leave the desktop's stack as it is (backend stopped, nginx and certbot up) for a few weeks as the way back. Its certbot will start failing to renew once the DNS no longer points home; that is harmless. Then retire it: `docker compose -f docker-compose.prod.yml down` in `D:\dev\mogspar`, and remove the port forwarding of 80/443 on the home router. Only after that may `D:\dev\mogspar` switch to this branch.
+7. Leave the desktop's stack as it is (backend stopped, nginx and certbot up) for a few weeks as the way back. Its certbot will start failing to renew once the DNS no longer points home; that is harmless. Then retire it: `docker compose -f docker-compose.prod.yml down` in `D:\dev\mogspar`, and remove the port forwarding of 80/443 on the home router.
 
 ## Rolling back to the desktop
 
 Games played on the VPS after the cut-over are not on the desktop: copy the VPS's database back first (steps 2–4 the other way) if they matter.
 
 1. Cloudflare: remove the `spil` route from the `mogspar` tunnel, and add back the A record `spil` → the home IP.
-2. On the desktop, with `D:\dev\mogspar` on `master` (or `git checkout desktop-hosting`): `docker compose -f docker-compose.prod.yml up -d`.
+2. On the desktop, in `D:\dev\mogspar`: `git checkout desktop-hosting`, then `docker compose -f docker-compose.prod.yml up -d`. Afterwards `git checkout master` again before working on the code.
 3. On the VPS: `docker compose -f docker-compose.prod.yml stop`.
 
 ## Start, stop, update

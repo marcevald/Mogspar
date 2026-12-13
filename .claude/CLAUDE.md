@@ -198,9 +198,8 @@ behind a Cloudflare Tunnel; `docker-compose.prod.yml`, nightly SQLite backups
 on the VPS plus one.com's daily VPS backup. Everything about it is in `docs/hosting.md`.
 SQLite for now, PostgreSQL migration planned for later.
 
-Until the desktop's old stack is retired, it runs from `D:\dev\mogspar` and its
-nginx bind-mounts `nginx/nginx.conf` from there: never switch branches in that
-folder; work on other branches in a worktree (e.g. `D:\dev\mogspar-vps`).
+The old desktop stack (tag `desktop-hosting`) is kept stopped as a way back;
+rolling back needs `git checkout desktop-hosting` in `D:\dev\mogspar` first.
 
 ### Mockup file
 The full interactive mockup for all 9 screens is in `docs/mockups.html`.
