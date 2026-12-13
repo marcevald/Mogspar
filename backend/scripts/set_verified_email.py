@@ -12,11 +12,13 @@ an email another User already has.
 
 import sys
 
-from pydantic import EmailStr, TypeAdapter, ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 import clock
 from database import SessionLocal
+from email_links import other_user_with_email
 from models import User
+from schemas import LowercaseEmail
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -26,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     username = args[0]
     try:
-        email = TypeAdapter(EmailStr).validate_python(args[1]).lower()
+        email = TypeAdapter(LowercaseEmail).validate_python(args[1])
     except ValidationError:
         print(f"Refused: {args[1]} is not an email. Nothing changed.", file=sys.stderr)
         return 1
@@ -37,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         if user is None:
             print(f"Refused: there is no User with the username {username}. Nothing changed.", file=sys.stderr)
             return 1
-        other = db.query(User).filter(User.email == email, User.id != user.id).first()
+        other = other_user_with_email(db, email, user)
         if other is not None:
             print(f"Refused: {email} is already the email of the User {other.username}. Nothing changed.", file=sys.stderr)
             return 1

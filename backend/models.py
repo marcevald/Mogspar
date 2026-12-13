@@ -71,9 +71,14 @@ class EmailLink(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     # For an email change: the address the link was sent to, which replaces the User's when opened
     new_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Asked for by the logged-in User (Resend, change email): these count toward the send limits
+    requested: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    # Set when a newer link of the same purpose went out to the User; the link no longer works
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Set from the app's clock (`clock.now()`): the send limits count links by it
+    created_at: Mapped[datetime] = mapped_column(DateTime, nullable=False)
 
     user: Mapped["User"] = relationship()
 

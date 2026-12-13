@@ -14,7 +14,7 @@ The autouse `mailbox` fixture replaces `mail.send_email` with a `FakeMailbox` th
 - `mailbox.messages`, `mailbox.sent_to(address)`, `mailbox.latest(to=None)` → a `SentMail` (`to`, `subject`, `body`, `link`, `token`).
 - `mailbox.latest_link(to=None)`, `mailbox.latest_token(to=None)`.
 - `mailbox.fail_sending()`: every send raises `mail.MailError`, as a Resend outage would.
-- Each fresh mailbox also forgets the Resend limit's history (`email_links.requested_send`), so the limit is tested as it runs in production, with `clock.advance` instead of waiting; it does not depend on `TESTING`.
+- The Resend limit is kept in the database, so the table wipe between tests resets it; it is tested as it runs in production, with `clock.advance` instead of waiting, and does not depend on `TESTING`. `test_verify_email.py`'s `resend_in_another_worker` asks for a link from a separate Python process on the test database, as production's second worker would.
 
 ## The fake clock (`conftest.py`)
 

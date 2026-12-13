@@ -1,9 +1,14 @@
 """Pydantic schemas — request bodies and response shapes."""
 
 from datetime import datetime
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from typing import Annotated
+
+from pydantic import AfterValidator, BaseModel, EmailStr, Field, field_validator
 
 from models import GameStatus, GameVariant, RoundStatus
+
+# An email, stored in lowercase: login matches emails case-insensitively by lowercasing the input.
+LowercaseEmail = Annotated[EmailStr, AfterValidator(str.lower)]
 
 
 # ---------------------------------------------------------------------------
@@ -12,7 +17,7 @@ from models import GameStatus, GameVariant, RoundStatus
 
 class UserCreate(BaseModel):
     username: str
-    email: EmailStr
+    email: LowercaseEmail
     password: str
     invite_code: str = ""
 
@@ -26,20 +31,10 @@ class UserCreate(BaseModel):
             raise ValueError("username must be 50 characters or fewer")
         return v
 
-    @field_validator("email")
-    @classmethod
-    def email_lowercase(cls, v: str) -> str:
-        return _email_lowercase(v)
-
     @field_validator("password")
     @classmethod
     def password_valid(cls, v: str) -> str:
         return _password_valid(v)
-
-
-def _email_lowercase(v: str) -> str:
-    # Emails are matched case-insensitively at login, so they are stored in lowercase.
-    return v.lower()
 
 
 def _password_valid(v: str) -> str:
@@ -70,12 +65,7 @@ class EmailVerified(BaseModel):
 
 
 class ChangeEmailRequest(BaseModel):
-    email: EmailStr
-
-    @field_validator("email")
-    @classmethod
-    def email_lowercase(cls, v: str) -> str:
-        return _email_lowercase(v)
+    email: LowercaseEmail
 
 
 class LinkSent(BaseModel):

@@ -144,6 +144,20 @@ def test_change_email_answers_502_when_mail_fails(client, mailbox, caplog):
     assert "Could not send the verify link" in caplog.text
 
 
+def test_a_resend_that_failed_leaves_the_pending_change_and_its_link_working(client, mailbox, clock):
+    headers = register_and_login(client)
+    change_email(client, headers, "alice@new.example")
+    token = mailbox.latest_token(to="alice@new.example")
+    clock.advance(minutes=2)
+    mailbox.fail_sending()
+
+    assert resend(client, headers).status_code == 502
+
+    assert me(client, headers)["pending_email"] == "alice@new.example"
+    assert verify(client, token).status_code == 200
+    assert me(client, headers)["email"] == "alice@new.example"
+
+
 def test_an_unverified_user_can_correct_a_typo_made_at_sign_up(client, mailbox):
     register(client, email="alice@exmaple.com")
     headers = login_header(client)

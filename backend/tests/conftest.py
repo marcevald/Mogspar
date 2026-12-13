@@ -24,7 +24,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 import clock as app_clock
-import email_links
 import mail
 from main import app
 from database import engine
@@ -86,8 +85,6 @@ class FakeMailbox:
         self.messages: list[SentMail] = []
         self._failing = False
         monkeypatch.setattr(mail, "send_email", self._send)
-        # Forget earlier tests' requested sends: User ids are reused once the tables are wiped.
-        monkeypatch.setattr(email_links, "_requested_sends", {})
 
     def _send(self, to: str, subject: str, body: str) -> None:
         if self._failing:

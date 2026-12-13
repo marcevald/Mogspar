@@ -1,5 +1,8 @@
 """Verifying a User's email by the link sent to it."""
 
+import subprocess
+import sys
+
 from sqlalchemy import text
 
 from conftest import client, clock, login_header, mailbox, register, verify  # noqa: F401
@@ -215,6 +218,31 @@ def test_the_limit_is_per_user(client, mailbox):
     resend(client, login_header(client, "alice"))
 
     assert resend(client, login_header(client, "bob")).status_code == 200
+
+
+def resend_in_another_worker(username):
+    """Ask for a new verify link from a separate Python process on the same database, as the
+    second uvicorn worker in production would. Returns the status code."""
+    script = (
+        "from fastapi.testclient import TestClient\n"
+        "from main import app\n"
+        "c = TestClient(app)\n"
+        f"t = c.post('/auth/login', data={{'username': {username!r}, 'password': 'password123'}}).json()['access_token']\n"
+        "print(c.post('/auth/resend-verification', headers={'Authorization': 'Bearer ' + t}).status_code)\n"
+    )
+    # Inherits conftest's environment (the test database, no Resend key: the mail is only logged)
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=True)
+    return int(done.stdout.split()[-1])
+
+
+def test_the_limit_holds_across_workers(client, mailbox):
+    register(client)
+    assert resend_in_another_worker("alice") == 200
+
+    resp = resend(client, login_header(client))
+
+    assert resp.status_code == 429
+    assert len(mailbox.sent_to("alice@example.com")) == 1   # only registering's; the other worker's was logged
 
 
 def test_a_resend_that_failed_to_send_does_not_count(client, mailbox):

@@ -55,9 +55,19 @@ def _find_by_identifier(db: Session, identifier: str) -> User | None:
 EMAIL_TAKEN = "This email is already used by another User"
 
 
-def _used_by_another_user(db: Session, email: str, user: User) -> bool:
-    """Whether a User other than `user` has this (lowercase) email."""
-    return db.query(User).filter(User.email == email, User.id != user.id).first() is not None
+def _send_requested_verify_link(db: Session, user: User, new_email: str | None) -> None:
+    """Mail a verify link the logged-in User asked for (Resend, change email).
+
+    429 if they are over `email_links.REQUESTED_SEND_LIMITS`, 502 if the mail fails (logged).
+    """
+    try:
+        email_links.send_verify_link(db, user, new_email=new_email, requested=True)
+    except email_links.TooManySends as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except mail.MailError:
+        logger.exception("Could not send the verify link to User %s%s", user.username,
+                         "'s new email" if new_email else "")
+        raise HTTPException(status_code=502, detail="The email could not be sent. Please try again in a moment.")
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
@@ -71,7 +81,7 @@ def register(request: Request, body: UserCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail='Username cannot contain "@"')
     if db.query(User).filter(User.username == body.username).first():
         raise HTTPException(status_code=400, detail="Username already taken")
-    if db.query(User).filter(User.email == body.email).first():
+    if email_links.other_user_with_email(db, body.email):
         raise HTTPException(status_code=400, detail="Email already registered")
 
     user = User(
@@ -130,14 +140,7 @@ def resend_verification(current_user: User = Depends(get_logged_in_user), db: Se
     """Mail the logged-in User a new verify link (1 a minute, 5 an hour): to the address of a
     pending email change if there is one, otherwise to their current address."""
     pending = email_links.pending_email(db, current_user)
-    try:
-        with email_links.requested_send(current_user):
-            email_links.send_verify_link(db, current_user, new_email=pending)
-    except email_links.TooManySends as exc:
-        raise HTTPException(status_code=429, detail=str(exc))
-    except mail.MailError:
-        logger.exception("Could not send the verify link to User %s", current_user.username)
-        raise HTTPException(status_code=502, detail="The email could not be sent. Please try again in a moment.")
+    _send_requested_verify_link(db, current_user, new_email=pending)
     return LinkSent(sent_to=pending or current_user.email)
 
 
@@ -149,18 +152,11 @@ def change_email(body: ChangeEmailRequest, current_user: User = Depends(get_logg
     Allowed with or without a Verified email, so a typo made at sign-up can be corrected.
     Shares Resend's limit.
     """
-    if _used_by_another_user(db, body.email, current_user):
+    if email_links.other_user_with_email(db, body.email, current_user):
         raise HTTPException(status_code=400, detail=EMAIL_TAKEN)
     # Changing back to the current address cancels a pending change: the link just verifies it
     new_email = None if body.email == current_user.email else body.email
-    try:
-        with email_links.requested_send(current_user):
-            email_links.send_verify_link(db, current_user, new_email=new_email)
-    except email_links.TooManySends as exc:
-        raise HTTPException(status_code=429, detail=str(exc))
-    except mail.MailError:
-        logger.exception("Could not send the verify link for User %s's new email", current_user.username)
-        raise HTTPException(status_code=502, detail="The email could not be sent. Please try again in a moment.")
+    _send_requested_verify_link(db, current_user, new_email=new_email)
     return LinkSent(sent_to=body.email)
 
 
@@ -169,7 +165,7 @@ def change_email(body: ChangeEmailRequest, current_user: User = Depends(get_logg
 def verify_email(request: Request, body: VerifyEmailRequest, db: Session = Depends(get_db)):
     """Public — the link works in any browser, logged in or not: the token is the proof."""
     try:
-        link = email_links.use(db, body.token, EmailLinkPurpose.verify)
+        link = email_links.redeem(db, body.token, EmailLinkPurpose.verify)
     except email_links.InvalidLink as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
@@ -177,7 +173,7 @@ def verify_email(request: Request, body: VerifyEmailRequest, db: Session = Depen
     if link.new_email is not None:
         # An email change: the address the link reached becomes the User's Verified email,
         # unless another User has taken it since the link was sent
-        if _used_by_another_user(db, link.new_email, user):
+        if email_links.other_user_with_email(db, link.new_email, user):
             raise HTTPException(status_code=400, detail=EMAIL_TAKEN)
         user.email = link.new_email
         user.email_verified_at = clock.now()
@@ -205,7 +201,7 @@ def forgot_password(request: Request, body: ForgotPasswordRequest, db: Session =
 def reset_password(request: Request, body: ResetPasswordRequest, db: Session = Depends(get_db)):
     """Public — the token is the proof. Sets the new password and logs the User in."""
     try:
-        link = email_links.use(db, body.token, EmailLinkPurpose.reset)
+        link = email_links.redeem(db, body.token, EmailLinkPurpose.reset)
     except email_links.InvalidLink as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 

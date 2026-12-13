@@ -19,8 +19,8 @@ def test_without_an_api_key_the_message_and_its_link_are_logged(monkeypatch, cap
 
     mail.send_email(
         to="alice@example.com",
-        subject="Confirm your email for Møgspar",
-        body="Open https://mogspar.test/verify-email?token=abc123 to confirm.",
+        subject="Verify your email for Møgspar",
+        body="Open https://mogspar.test/verify-email?token=abc123 to verify.",
     )
 
     assert "alice@example.com" in caplog.text
