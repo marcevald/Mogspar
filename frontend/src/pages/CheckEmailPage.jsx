@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../api'
 import ChangeEmailForm from '../components/ChangeEmailForm'
+import PageHeader from '../components/PageHeader'
+import usePolling from '../hooks/usePolling'
 
 // Shown instead of the app to a User whose email isn't verified yet (`/auth/me`'s
 // `email_verified`). It re-asks `/auth/me` now and then, and whenever the tab comes back
@@ -12,26 +14,7 @@ export default function CheckEmailPage() {
   const [notice, setNotice] = useState({ kind: '', text: '' })
   const [correcting, setCorrecting] = useState(false)
 
-  useEffect(() => {
-    const check = () => refreshUser().catch(() => {})
-    let id = setInterval(check, 5000)
-
-    function onVisibility() {
-      clearInterval(id)
-      if (document.visibilityState === 'visible') {
-        check()
-        id = setInterval(check, 5000)
-      } else {
-        id = setInterval(check, 60000)
-      }
-    }
-
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      clearInterval(id)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [refreshUser])
+  usePolling(() => refreshUser().catch(() => {}), 5000, 60000)
 
   async function handleResend() {
     setSending(true)
@@ -49,15 +32,12 @@ export default function CheckEmailPage() {
   return (
     <div className="screen justify-center" style={{ minHeight: '100dvh' }}>
       <div style={{ padding: '0 24px', width: '100%' }}>
-        <div style={{ textAlign: 'center', padding: '48px 0 32px' }}>
-          <span style={{ fontSize: 42, color: 'var(--text-primary)', display: 'block', marginBottom: 8 }}>♠</span>
-          <h1 className="font-display" style={{ fontSize: 32, fontWeight: 500, letterSpacing: -0.5, color: 'var(--text-primary)' }}>Møgspar</h1>
-        </div>
+        <PageHeader />
 
         <div className="alt alti">
           <p className="font-display" style={{ fontSize: 18, fontWeight: 500, marginBottom: 4 }}>Check your email</p>
           <p>
-            We sent a link to <strong>{user.pending_email ?? user.email}</strong>. Open it to confirm
+            We sent a link to <strong>{user.pending_email ?? user.email}</strong>. Open it to verify
             your email address, then come back here.
           </p>
         </div>

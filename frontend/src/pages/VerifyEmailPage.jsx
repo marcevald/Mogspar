@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import PageHeader from '../components/PageHeader'
 import Spinner from '../components/Spinner'
 
 // Public: opened from the link in the verify email, in whatever browser the mail app picks,
@@ -20,23 +21,21 @@ export default function VerifyEmailPage() {
       return
     }
     api.auth.verifyEmail(token)
-      .then(() => setState({ status: 'confirmed', error: '' }))
+      .then(() => setState({ status: 'verified', error: '' }))
       .catch(err => setState({ status: 'failed', error: err.message }))
   }, [token])
 
   return (
     <div className="screen justify-center" style={{ minHeight: '100dvh' }}>
       <div style={{ padding: '0 24px', width: '100%' }}>
-        <div style={{ textAlign: 'center', padding: '48px 0 32px' }}>
-          <span style={{ fontSize: 42, color: 'var(--text-primary)', display: 'block', marginBottom: 8 }}>♠</span>
-          <h1 className="font-display" style={{ fontSize: 32, fontWeight: 500, letterSpacing: -0.5, color: 'var(--text-primary)' }}>Møgspar</h1>
-        </div>
+        <PageHeader />
 
         {state.status === 'checking' && <Spinner />}
 
-        {state.status === 'confirmed' && (
+        {state.status === 'verified' && (
           <>
             <div className="alt alto" style={{ textAlign: 'center' }}>
+              {/* "Email confirmed" is the spec's wording (user story 8) */}
               <p className="font-display" style={{ fontSize: 18, fontWeight: 500, marginBottom: 4 }}>Email confirmed</p>
               <p>Your email address is now verified.</p>
             </div>

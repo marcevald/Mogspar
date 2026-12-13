@@ -1,10 +1,11 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../api'
 import Spinner from '../components/Spinner'
 import StatsView from '../components/StatsView'
 import ChangeEmailForm from '../components/ChangeEmailForm'
+import usePolling from '../hooks/usePolling'
 
 export default function HomePage() {
   const { user, logout, refreshUser } = useAuth()
@@ -14,35 +15,16 @@ export default function HomePage() {
   const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState('home')
   const [changingEmail, setChangingEmail] = useState(false)
-  // While an email change waits for its link, the refresh also re-reads `/auth/me`,
-  // so the new address shows once the link has been opened (in this browser or another)
-  const pendingEmail = useRef(null)
-  pendingEmail.current = user?.pending_email
-
   useEffect(() => {
-    const fetch = () => {
-      if (pendingEmail.current) refreshUser().catch(() => {})
-      return api.games.list().then(setGames).catch(() => {})
-    }
-    fetch().finally(() => setLoading(false))
-    let id = setInterval(fetch, 10000)
+    api.games.list().then(setGames).catch(() => {}).finally(() => setLoading(false))
+  }, [])
 
-    function onVisibility() {
-      clearInterval(id)
-      if (document.visibilityState === 'visible') {
-        fetch()
-        id = setInterval(fetch, 10000)
-      } else {
-        id = setInterval(fetch, 60000)
-      }
-    }
-
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      clearInterval(id)
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [refreshUser])
+  usePolling(() => {
+    // While an email change waits for its link, also re-read `/auth/me`, so the new
+    // address shows once the link has been opened (in this browser or another)
+    if (user?.pending_email) refreshUser().catch(() => {})
+    api.games.list().then(setGames).catch(() => {})
+  }, 10000, 60000)
 
   const activeGames = games.filter(g => g.status === 'lobby' || g.status === 'active' || g.status === 'abandoned')
   const pastGames = games.filter(g => g.status === 'finished')

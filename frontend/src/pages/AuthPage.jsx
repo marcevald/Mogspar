@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../api'
+import PageHeader from '../components/PageHeader'
 
 export default function AuthPage() {
   const [tab, setTab] = useState('login')
@@ -16,36 +17,24 @@ export default function AuthPage() {
   return (
     <div className="screen justify-center" style={{ minHeight: '100dvh' }}>
       <div style={{ padding: '0 24px', width: '100%' }}>
-        {/* Logo */}
-        <div style={{ textAlign: 'center', padding: '48px 0 32px' }}>
-          <span style={{ fontSize: 42, color: 'var(--text-primary)', display: 'block', marginBottom: 8 }}>♠</span>
-          <h1 className="font-display" style={{ fontSize: 32, fontWeight: 500, letterSpacing: -0.5, color: 'var(--text-primary)' }}>Møgspar</h1>
-          <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>The trick-taking game</p>
+        <PageHeader tagline="The trick-taking game" />
+
+        {/* Tab toggle */}
+        <div className="tabs">
+          <button className={`tab ${tab === 'login' ? 'on' : ''}`} onClick={() => setTab('login')}>Sign in</button>
+          <button className={`tab ${tab === 'register' ? 'on' : ''}`} onClick={() => setTab('register')}>Register</button>
         </div>
 
-        {tab === 'forgot'
-          ? <ForgotPasswordForm onBack={() => setTab('login')} />
-          : (
-            <>
-              {/* Tab toggle */}
-              <div className="tabs">
-                <button className={`tab ${tab === 'login' ? 'on' : ''}`} onClick={() => setTab('login')}>Sign in</button>
-                <button className={`tab ${tab === 'register' ? 'on' : ''}`} onClick={() => setTab('register')}>Register</button>
-              </div>
-
-              {tab === 'login'
-                ? <LoginForm login={login} navigate={navigate} onForgot={() => setTab('forgot')} />
-                : <RegisterForm login={login} navigate={navigate} inviteRequired={inviteRequired} />
-              }
-            </>
-          )
+        {tab === 'login'
+          ? <LoginForm login={login} navigate={navigate} />
+          : <RegisterForm login={login} navigate={navigate} inviteRequired={inviteRequired} />
         }
       </div>
     </div>
   )
 }
 
-function LoginForm({ login, navigate, onForgot }) {
+function LoginForm({ login, navigate }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -78,57 +67,9 @@ function LoginForm({ login, navigate, onForgot }) {
       {error && <p style={{ fontSize: 12, color: 'var(--red-text)', marginBottom: 10 }}>{error}</p>}
       <button type="submit" className="btnp" disabled={loading}>{loading ? 'Signing in…' : 'Sign in'}</button>
       <div style={{ textAlign: 'center', marginTop: 14 }}>
-        <button type="button" className="txt-lnk" onClick={onForgot}>Forgot password?</button>
+        <Link to="/forgot-password" className="txt-lnk" style={{ textDecoration: 'none' }}>Forgot password?</Link>
       </div>
     </form>
-  )
-}
-
-function ForgotPasswordForm({ onBack }) {
-  const [identifier, setIdentifier] = useState('')
-  const [sentReply, setSentReply] = useState('')
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
-
-  async function handleSubmit(e) {
-    e.preventDefault()
-    setError('')
-    setLoading(true)
-    try {
-      // The reply is the same whether or not an account matches
-      const { detail } = await api.auth.forgotPassword(identifier.trim())
-      setSentReply(detail)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return (
-    <>
-      <p className="font-display" style={{ fontSize: 18, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 4 }}>
-        Forgot password?
-      </p>
-      {sentReply ? (
-        <div className="alt alto">{sentReply} The link works for 1 hour.</div>
-      ) : (
-        <form onSubmit={handleSubmit}>
-          <p className="txt-s" style={{ marginBottom: 12 }}>
-            Enter your username or email, and we will send a link to reset your password to your email.
-          </p>
-          <div className="fld">
-            <label>Username or email</label>
-            <input className="inp" value={identifier} onChange={e => setIdentifier(e.target.value)} autoComplete="username" required />
-          </div>
-          {error && <p style={{ fontSize: 12, color: 'var(--red-text)', marginBottom: 10 }}>{error}</p>}
-          <button type="submit" className="btnp" disabled={loading}>{loading ? 'Sending…' : 'Send reset link'}</button>
-        </form>
-      )}
-      <div style={{ textAlign: 'center', marginTop: 14 }}>
-        <button type="button" className="txt-lnk" onClick={onBack}>Back to sign in</button>
-      </div>
-    </>
   )
 }
 

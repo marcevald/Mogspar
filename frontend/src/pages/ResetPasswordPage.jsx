@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth } from '../context/AuthContext'
+import PageHeader from '../components/PageHeader'
 
 // Public: opened from the link in the reset email, logged in or not. The token in the link is
 // the proof. Setting the new password logs the User in; every other device is signed out.
@@ -36,10 +37,7 @@ export default function ResetPasswordPage() {
   return (
     <div className="screen justify-center" style={{ minHeight: '100dvh' }}>
       <div style={{ padding: '0 24px', width: '100%' }}>
-        <div style={{ textAlign: 'center', padding: '48px 0 32px' }}>
-          <span style={{ fontSize: 42, color: 'var(--text-primary)', display: 'block', marginBottom: 8 }}>♠</span>
-          <h1 className="font-display" style={{ fontSize: 32, fontWeight: 500, letterSpacing: -0.5, color: 'var(--text-primary)' }}>Møgspar</h1>
-        </div>
+        <PageHeader />
 
         <p className="font-display" style={{ fontSize: 18, fontWeight: 500, color: 'var(--text-primary)', marginBottom: 12 }}>
           Choose a new password
@@ -88,8 +86,8 @@ export default function ResetPasswordPage() {
 
         {error && (
           <div style={{ textAlign: 'center', marginTop: 14 }}>
-            {/* A full page load: the login screen has "Forgot password?" for a new link */}
-            <a href="/login" className="txt-lnk" style={{ textDecoration: 'none' }}>Get a new link</a>
+            {/* Public, so it works for a logged-in User too */}
+            <Link to="/forgot-password" className="txt-lnk" style={{ textDecoration: 'none' }}>Get a new link</Link>
           </div>
         )}
       </div>
