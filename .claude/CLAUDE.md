@@ -202,6 +202,26 @@ The old desktop stack (tag `desktop-hosting`) is kept stopped as a way back;
 rolling back needs `git checkout desktop-hosting` in `D:\dev\mogspar` first.
 
 ### Mockup file
-The full interactive mockup for all 9 screens is in `docs/mockups.html`.
+The full interactive mockup for all 9 screens is in `docs/mogspar-mockups.html`.
 Read this file to understand the exact HTML structure, component layout,
 colour variables, and interaction patterns to replicate in the real frontend.
+
+---
+
+## Agent skills
+
+### Issue tracker
+
+Issues are tracked in GitHub Issues (`marcevald/Mogspar`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root, created when the first term or decision is settled. See `docs/agents/domain.md`.
+
+### Codebase map
+
+Before changing code, read the map for the part you touch: `docs/agents/backend.md` (models, routers, game rules, schema changes), `docs/agents/frontend.md` (pages, polling, styling), `docs/agents/testing.md` (tests, checking by hand). The data model and real-time notes earlier in this file predate the code; the map follows the code. A review checks the diff against `CODING_STANDARDS.md`.

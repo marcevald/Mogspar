@@ -1,0 +1,29 @@
+# The frontend (`frontend/`)
+
+Where things are and how a change fits in. Rules a reviewer checks are in `CODING_STANDARDS.md`; the approved look of every screen is `docs/mogspar-mockups.html`.
+
+## Layout
+
+- React 18 + Vite + react-router 6, plain JavaScript (`.jsx`), no state library. In dev, Vite proxies `/api` to the backend container (`vite.config.js`); in production nginx serves the build and proxies `/api`.
+- `src/App.jsx`: three routes, `/login` (`AuthPage`), `/` (`HomePage`), `/game/:code` (`GamePage`), behind `RequireAuth` / `RedirectIfAuthed`. `useWakeLock` keeps the phone's screen on while signed in.
+- `src/api.js`: the only place that calls `fetch`. `api.auth`, `api.games`, `api.rounds`, `api.players`, `api.stats` mirror the backend's routers; a new endpoint gets a method here. Errors are thrown as `Error(detail)` with `.status`.
+- `src/context/AuthContext.jsx`: `useAuth()` gives `{ user, loading, login, logout }`. The JWT is in `localStorage` under `token`.
+- `src/pages/`: `AuthPage` (login / register tabs, invite code from `/auth/config`), `HomePage` (my games, join by code, the stats tab), `GamePage` (everything inside a game).
+- `src/components/`: `StepperRow` (the seat row with a +/− stepper, shared by bidding and trick entry), `StatsView` (leaderboard, personal and scoped stats), `Spinner`.
+
+## GamePage
+
+- One file, one section per view: `LobbyView`, `RoundTab` → `StartRoundView` / `BiddingGMView` / `BiddingPlayerView` / `TrickEntryView` / `PlayingPlayerView` / `FinishGameView`, then `GameOverView`, `AbandonedView`, `ScoresTab`, `GameInfoTab`. The bottom nav switches Round / Scores / Game.
+- `refresh()` loads the game, the scoreboard and the active round (the one after the last finished round); every view calls `refresh` after a change instead of updating state itself.
+- The game master sees the GM views (`isGM = game.game_master_id === user.id`); everyone else sees read-only views of the same state.
+- The rule helpers at the top (`maxCards`, `cardsForRound`, `totalRounds`, `biddingOrder`) mirror the backend; the backend is the authority (`docs/agents/backend.md`, Game rules).
+
+## Live updates
+
+There are no WebSockets: pages poll. `GamePage` refreshes every 2.5 s while visible and every 30 s while hidden; `HomePage` every 10 s / 60 s. A new live view joins the existing `refresh`, not a second timer.
+
+## Styling
+
+- Mobile first. Components use the short class names in `src/index.css` (`screen`, `cont`, `card`, `btns`, `bdg`, `alt altw` / `alto` / `alti` for alerts, `brow`, `bnav`, …), which follow the mockup, plus a little inline `style` for one-off spacing. Tailwind is loaded but hardly used.
+- Colours are the CSS variables at the top of `index.css` (`--accent` teal, `--amber` for GM and warnings, `--red-text` for errors), redefined for `prefers-color-scheme: dark`. Fonts: Lora for display and numbers (`font-display`), DM Sans for text.
+- UI text is English.

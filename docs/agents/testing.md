@@ -1,0 +1,23 @@
+# Tests (`backend/tests/`)
+
+Backend tests only; the frontend has none. Run them all, inside Docker, with `docker compose run --rm backend pytest -v` (about 2½ minutes). Write the test first.
+
+## The seam
+
+- Tests go through the HTTP API with FastAPI's `TestClient` (the `client` fixture), not by calling router functions or touching the ORM. The exception is code that isn't an endpoint, such as `scripts/backup_db.py` (`test_backup.py`).
+- `conftest.py` sets the environment before the app is imported: a SQLite file `test_mogspar.db`, a test `SECRET_KEY`, `INVITE_CODE=invite`, and `TESTING=1` (raises the auth rate limits). The autouse `clean_db` fixture wipes every table after each test; a test file that doesn't use the app's database overrides it with a no-op fixture of the same name.
+
+## Helpers (`conftest.py`)
+
+- `register_and_login(client, username, email)` → an `Authorization` header dict.
+- `make_active_game(client, "alice", "bob", ...)` → `(code, [headers])`: the first user creates the game as game master, the others join, and it is started.
+- `bid_round(client, code, n, alice_h, bob_h, alice_bid, bob_bid)`: both Players bid in round *n*.
+- Add new shared set-ups here rather than copying request sequences between files.
+
+## Where a test goes
+
+One file per area: `test_auth.py`, `test_games.py` (create, join, list), `test_lobby.py` (GM lobby actions), `test_bidding.py` (rounds, bids, the forbidden bid), `test_scoring.py` (results and scores, both variants), `test_stats.py`, `test_players.py`, `test_health.py`, `test_backup.py`.
+
+## Checking by hand
+
+`docker compose up` serves the dev app at http://localhost:5173 (hot reload), the API at http://localhost:8000 and its docs at `/docs`. On Marc's desktop its database is the volume `mogspar_mogspar_db`, the old production database from before the move to the VPS: real games, but no longer live. The dev and prod Compose files share container names, so stop the old production stack's containers before `docker compose up` there (`docs/hosting.md`).
