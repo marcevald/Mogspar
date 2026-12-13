@@ -135,6 +135,11 @@ export default function HomePage() {
                 <ChangeEmailForm onSent={() => setChangingEmail(false)} onCancel={() => setChangingEmail(false)} />
               </div>
             )}
+            {user?.is_admin && (
+              <button className="btns" style={{ width: '100%', marginBottom: 8 }} onClick={() => navigate('/admin')}>
+                Admin: registered users
+              </button>
+            )}
             <button className="btns" style={{ width: '100%' }} onClick={logout}>Sign out</button>
           </div>
         )}

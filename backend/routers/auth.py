@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import clock
 import email_links
 import mail
-from auth import create_access_token, get_logged_in_user, hash_password, verify_password
+from auth import create_access_token, get_logged_in_user, hash_password, mark_seen, verify_password
 from config import settings
 from database import get_db
 from limiter import limiter
@@ -124,6 +124,7 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Account is disabled")
 
+    mark_seen(db, user)
     token = create_access_token({"sub": user.username})
     return Token(access_token=token)
 

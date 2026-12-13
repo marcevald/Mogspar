@@ -16,6 +16,8 @@ from models import User
 from schemas import TokenData
 
 ALGORITHM = "HS256"
+# `User.last_seen_at` is written at most this often, so polling pages don't write every request
+LAST_SEEN_EVERY = timedelta(minutes=5)
 
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
@@ -52,6 +54,14 @@ def _issued_before_password_change(payload: dict, user: User) -> bool:
     return payload.get("iat", 0) < _timestamp(user.password_changed_at)
 
 
+def mark_seen(db: Session, user: User) -> None:
+    """Record that the User is using the app now, unless that was recorded in the last few minutes."""
+    now = clock.now()
+    if user.last_seen_at is None or now - user.last_seen_at >= LAST_SEEN_EVERY:
+        user.last_seen_at = now
+        db.commit()
+
+
 def get_logged_in_user(
     token: str = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
@@ -84,6 +94,7 @@ def get_logged_in_user(
     # A password reset signs out every token issued before it
     if _issued_before_password_change(payload, user):
         raise credentials_exc
+    mark_seen(db, user)
     return user
 
 
@@ -91,4 +102,11 @@ def get_current_user(user: User = Depends(get_logged_in_user)) -> User:
     """The default for protected endpoints: a logged-in User with a Verified email (else 403)."""
     if not user.email_verified:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Email not verified")
+    return user
+
+
+def get_admin_user(user: User = Depends(get_current_user)) -> User:
+    """For the admin endpoints: a logged-in, verified User with `is_admin` (else 403)."""
+    if not user.is_admin:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admins only")
     return user

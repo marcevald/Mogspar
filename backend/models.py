@@ -52,6 +52,10 @@ class User(Base):
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # Set when the User resets their password; login tokens issued before it are refused
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # May use the admin page; set with `python -m scripts.set_admin USERNAME`
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
+    # When the User last logged in or used the app (written at most every `LAST_SEEN_EVERY`)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
 
     player: Mapped[Optional["Player"]] = relationship(back_populates="user", uselist=False)

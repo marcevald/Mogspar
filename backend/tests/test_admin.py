@@ -1,0 +1,169 @@
+"""The admin page's API: the User list and deleting a User."""
+
+from scripts import set_admin
+
+from conftest import login, make_active_game, me, register_and_login
+
+
+def make_admin(username):
+    assert set_admin.main([username]) == 0
+
+
+def admin_header(client, username="boss"):
+    headers = register_and_login(client, username, f"{username}@example.com")
+    make_admin(username)
+    return headers
+
+
+def users_by_name(client, headers):
+    resp = client.get("/admin/users", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return {u["username"]: u for u in resp.json()}
+
+
+# ---------------------------------------------------------------------------
+# Who may use it
+
+
+def test_a_user_who_is_not_admin_is_refused(client):
+    headers = register_and_login(client, "alice", "alice@example.com")
+    assert client.get("/admin/users", headers=headers).status_code == 403
+    assert client.delete("/admin/users/1", headers=headers).status_code == 403
+
+
+def test_no_login_is_refused(client):
+    assert client.get("/admin/users").status_code == 401
+
+
+def test_me_says_whether_the_user_is_admin(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    assert me(client, alice)["is_admin"] is False
+    boss = admin_header(client)
+    assert me(client, boss)["is_admin"] is True
+
+
+def test_set_admin_refuses_an_unknown_username(client):
+    assert set_admin.main(["nobody"]) == 1
+
+
+def test_set_admin_remove_takes_admin_away(client):
+    boss = admin_header(client)
+    assert set_admin.main(["boss", "--remove"]) == 0
+    assert client.get("/admin/users", headers=boss).status_code == 403
+
+
+# ---------------------------------------------------------------------------
+# The list
+
+
+def test_lists_every_user_with_email_and_admin_flag(client):
+    boss = admin_header(client)
+    register_and_login(client, "alice", "alice@example.com")
+    users = users_by_name(client, boss)
+    assert set(users) == {"boss", "alice"}
+    assert users["alice"]["email"] == "alice@example.com"
+    assert users["alice"]["is_admin"] is False
+    assert users["boss"]["is_admin"] is True
+
+
+def test_games_played_counts_finished_games_and_active_games_are_listed(client):
+    boss = admin_header(client)
+    code, (alice_h, bob_h) = make_active_game(client, "alice", "bob")
+    # A second game, finished
+    code2 = client.post("/games", headers=alice_h).json()["code"]
+    client.post(f"/games/{code2}/join", headers=bob_h)
+    client.post(f"/games/{code2}/start", headers=alice_h)
+    client.post(f"/games/{code2}/finish", headers=alice_h)
+
+    users = users_by_name(client, boss)
+    assert users["alice"]["games_played"] == 1
+    assert [g["code"] for g in users["alice"]["current_games"]] == [code]
+    assert users["alice"]["current_games"][0]["status"] == "active"
+    assert users["boss"]["games_played"] == 0
+    assert users["boss"]["current_games"] == []
+
+
+def test_last_seen_is_set_by_login_and_by_using_the_app(client, clock):
+    boss = admin_header(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    first = users_by_name(client, boss)["alice"]["last_seen_at"]
+    assert first is not None
+
+    clock.advance(hours=2)
+    client.get("/games", headers=alice)
+    later = users_by_name(client, boss)["alice"]["last_seen_at"]
+    assert later > first
+
+
+def test_last_seen_is_written_at_most_every_few_minutes(client, clock):
+    boss = admin_header(client)
+    alice = register_and_login(client, "alice", "alice@example.com")
+    first = users_by_name(client, boss)["alice"]["last_seen_at"]
+    clock.advance(seconds=30)
+    client.get("/games", headers=alice)
+    assert users_by_name(client, boss)["alice"]["last_seen_at"] == first
+
+
+# ---------------------------------------------------------------------------
+# Deleting
+
+
+def test_delete_removes_the_account(client):
+    boss = admin_header(client)
+    register_and_login(client, "alice", "alice@example.com")
+    alice_id = users_by_name(client, boss)["alice"]["id"]
+
+    resp = client.delete(f"/admin/users/{alice_id}", headers=boss)
+    assert resp.status_code == 200, resp.text
+    assert "alice" not in users_by_name(client, boss)
+    assert login(client, "alice").status_code == 401
+
+
+def test_delete_of_an_unknown_user_is_404(client):
+    boss = admin_header(client)
+    assert client.delete("/admin/users/999999", headers=boss).status_code == 404
+
+
+def test_admin_cannot_delete_themself(client):
+    boss = admin_header(client)
+    boss_id = users_by_name(client, boss)["boss"]["id"]
+    assert client.delete(f"/admin/users/{boss_id}", headers=boss).status_code == 400
+
+
+def test_delete_is_refused_while_in_a_current_game_unless_forced(client):
+    boss = admin_header(client)
+    code, _ = make_active_game(client, "alice", "bob")
+    bob_id = users_by_name(client, boss)["bob"]["id"]
+
+    resp = client.delete(f"/admin/users/{bob_id}", headers=boss)
+    assert resp.status_code == 409
+    assert code in resp.json()["detail"]
+
+    resp = client.delete(f"/admin/users/{bob_id}?force=true", headers=boss)
+    assert resp.status_code == 200, resp.text
+    assert "bob" not in users_by_name(client, boss)
+
+
+def test_delete_keeps_history_and_passes_their_games_to_the_admin(client):
+    boss = admin_header(client)
+    code, (alice_h, bob_h) = make_active_game(client, "alice", "bob")
+    client.post(f"/games/{code}/rounds", json={"cards_per_player": 3}, headers=alice_h)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=alice_h)
+    client.post(f"/games/{code}/rounds/1/bid", json={"bid": 1}, headers=bob_h)
+    resp = client.post(f"/games/{code}/rounds/1/results", headers=alice_h, json={
+        "results": [{"username": "alice", "tricks_won": 1}, {"username": "bob", "tricks_won": 2}],
+    })
+    assert resp.status_code in (200, 201), resp.text
+    assert client.post(f"/games/{code}/finish", headers=alice_h).status_code == 200
+    alice_id = users_by_name(client, boss)["alice"]["id"]
+
+    assert client.delete(f"/admin/users/{alice_id}", headers=boss).status_code == 200
+
+    game = client.get(f"/games/{code}", headers=bob_h).json()
+    boss_id = users_by_name(client, boss)["boss"]["id"]
+    assert game["game_master_id"] == boss_id
+    # alice stays at the table as a name-only Player, with her score
+    assert "alice" in [p["username"] for p in game["players"]]
+    score = client.get(f"/games/{code}/score", headers=bob_h)
+    assert score.status_code == 200
+    assert "alice" in score.text

@@ -7,6 +7,7 @@ import VerifyEmailPage from './pages/VerifyEmailPage'
 import CheckEmailPage from './pages/CheckEmailPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
+import AdminPage from './pages/AdminPage'
 import Spinner from './components/Spinner'
 import useWakeLock from './hooks/useWakeLock'
 
@@ -44,6 +45,8 @@ export default function App() {
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/" element={<RequireAuth><HomePage /></RequireAuth>} />
         <Route path="/game/:code" element={<RequireAuth><GamePage /></RequireAuth>} />
+        {/* Admins only: AdminPage sends anyone else home, and the API refuses them */}
+        <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

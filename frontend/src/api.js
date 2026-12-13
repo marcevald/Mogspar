@@ -95,6 +95,11 @@ export const api = {
     },
   },
 
+  admin: {
+    users: () => request('GET', '/admin/users'),
+    deleteUser: (id, force = false) => request('DELETE', `/admin/users/${id}${force ? '?force=true' : ''}`),
+  },
+
   rounds: {
     create: (code, cards_per_player) =>
       request('POST', `/games/${code}/rounds`, { cards_per_player }),

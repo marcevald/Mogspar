@@ -13,6 +13,7 @@ from limiter import limiter
 from startup_check import check_user_data
 from routers import auth as auth_router, games as games_router, rounds as rounds_router
 from routers import players as players_router, stats as stats_router
+from routers import admin as admin_router
 
 # Incremental column migrations (idempotent — silently ignored if column already exists)
 _MIGRATIONS = [
@@ -21,6 +22,8 @@ _MIGRATIONS = [
     "ALTER TABLE games ADD COLUMN variant TEXT NOT NULL DEFAULT 'mogspar'",
     "ALTER TABLE users ADD COLUMN email_verified_at DATETIME",
     "ALTER TABLE users ADD COLUMN password_changed_at DATETIME",
+    "ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0",
+    "ALTER TABLE users ADD COLUMN last_seen_at DATETIME",
 ]
 
 
@@ -64,6 +67,7 @@ app.include_router(games_router.router)
 app.include_router(rounds_router.router)
 app.include_router(players_router.router)
 app.include_router(stats_router.router)
+app.include_router(admin_router.router)
 
 
 @app.get("/health", tags=["system"])
