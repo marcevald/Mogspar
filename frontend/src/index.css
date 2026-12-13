@@ -99,6 +99,17 @@
     height: 100dvh;
     min-height: 0;
   }
+  /* A system bar (no connection, new version) above it: the screen takes what's left */
+  #root:has(> .screen.app) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+  }
+  #root > .screen.app {
+    flex: 1;
+    height: auto;
+    width: 100%;
+  }
   .cont {
     flex: 1;
     min-height: 0;
@@ -750,6 +761,32 @@
     color: var(--text-primary);
     letter-spacing: 1px;
   }
+
+  /* App-wide bars above every page: no connection, new version (App.jsx) */
+  .sysbars {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    max-width: 480px;
+    width: 100%;
+    flex-shrink: 0;
+    margin: 0 auto;
+  }
+  .sysbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 16px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .sysbar-off { background: var(--amber-bg); color: var(--amber-text); border-bottom: 0.5px solid var(--amber); }
+  .sysbar-upd { background: var(--info-bg); color: var(--info-text); border-bottom: 0.5px solid var(--info-text); }
+
+  /* Wraps a game's actions: disabled (every button inside) while there's no connection */
+  .netlock { border: 0; margin: 0; padding: 0; min-width: 0; }
+  .netlock:disabled { opacity: .55; }
 
   /* Utility */
   .txt-s { font-size: 13px; color: var(--text-secondary); }

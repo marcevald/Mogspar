@@ -9,11 +9,15 @@ import ResetPasswordPage from './pages/ResetPasswordPage'
 import ForgotPasswordPage from './pages/ForgotPasswordPage'
 import AdminPage from './pages/AdminPage'
 import Spinner from './components/Spinner'
+import NoConnectionScreen from './components/NoConnectionScreen'
+import ConnectionBanner from './components/ConnectionBanner'
+import UpdateBar from './components/UpdateBar'
 import useWakeLock from './hooks/useWakeLock'
 
 function RequireAuth({ children }) {
-  const { user, loading } = useAuth()
+  const { user, loading, unreachable } = useAuth()
   if (loading) return <Spinner className="min-h-screen" />
+  if (unreachable) return <NoConnectionScreen />
   if (!user) return <Navigate to="/login" replace />
   // Decided from /auth/me, not from the server's 403s: an unverified User sees only this screen
   if (!user.email_verified) return <CheckEmailPage />
@@ -21,8 +25,10 @@ function RequireAuth({ children }) {
 }
 
 function RedirectIfAuthed({ children }) {
-  const { user, loading } = useAuth()
+  const { user, loading, unreachable } = useAuth()
   if (loading) return <Spinner className="min-h-screen" />
+  // A saved token we couldn't check yet: not the login form
+  if (unreachable) return <NoConnectionScreen />
   if (user) return <Navigate to="/" replace />
   return children
 }
@@ -33,10 +39,23 @@ function WakeLockWhileAuthed() {
   return null
 }
 
+// The "No connection" banner and the "New version" bar, above every page. The banner stays
+// away while NoConnectionScreen already says it.
+function SystemBars() {
+  const { unreachable } = useAuth()
+  return (
+    <div className="sysbars">
+      {!unreachable && <ConnectionBanner />}
+      <UpdateBar />
+    </div>
+  )
+}
+
 export default function App() {
   return (
     <>
       <WakeLockWhileAuthed />
+      <SystemBars />
       <Routes>
         <Route path="/login" element={<RedirectIfAuthed><AuthPage /></RedirectIfAuthed>} />
         {/* Public, logged in or not: opened from the link in an email, or to ask for a reset link */}

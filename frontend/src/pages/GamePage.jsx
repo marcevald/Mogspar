@@ -6,6 +6,8 @@ import Spinner from '../components/Spinner'
 import BottomNav from '../components/BottomNav'
 import { Dock, DockProvider, DockSlot } from '../components/Dock'
 import { IconBack, IconCards, IconChart, IconInfo, IconCheck } from '../components/Icons'
+import NoConnectionScreen from '../components/NoConnectionScreen'
+import { useUnreachable } from '../connection'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -67,6 +69,7 @@ export default function GamePage() {
   const [tab, setTab] = useState('round')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const unreachable = useUnreachable()
 
   const refresh = useCallback(async () => {
     try {
@@ -86,7 +89,8 @@ export default function GamePage() {
         }
       }
     } catch (e) {
-      setError(e.message)
+      // No connection: keep showing the last state (the banner says so) and poll again
+      if (!e.unreachable) setError(e.message)
     } finally {
       setLoading(false)
     }
@@ -120,7 +124,7 @@ export default function GamePage() {
       <button className="btns" style={{ flex: 'none' }} onClick={() => navigate('/')}>← Back home</button>
     </div>
   )
-  if (!game) return null
+  if (!game) return unreachable ? <NoConnectionScreen /> : null
 
   const isGM = game.game_master_id === user?.id
   const numPlayers = game.players.length
@@ -132,6 +136,8 @@ export default function GamePage() {
         <GameHeader game={game} activeRound={activeRound} scoreboard={scoreboard} navigate={navigate} />
 
         <main className="cont">
+          {/* Every action is disabled while there's no connection; the Scores tab only reads */}
+          <fieldset className="netlock" disabled={unreachable}>
           {(tab === 'round' || !hasNav) && (
             game.status === 'lobby'
               ? <LobbyView game={game} isGM={isGM} refresh={refresh} navigate={navigate} />
@@ -149,15 +155,19 @@ export default function GamePage() {
                   user={user}
                 />
           )}
-          {hasNav && tab === 'scores' && (
-            <ScoresTab scoreboard={scoreboard} user={user} />
-          )}
           {hasNav && tab === 'info' && (
             <GameInfoTab game={game} user={user} isGM={isGM} refresh={refresh} navigate={navigate} />
           )}
+          </fieldset>
+          {hasNav && tab === 'scores' && (
+            <ScoresTab scoreboard={scoreboard} user={user} />
+          )}
         </main>
 
-        <DockSlot />
+        {/* The dock is rendered here, outside .cont, so it needs its own lock */}
+        <fieldset className="netlock" disabled={unreachable} style={{ flexShrink: 0 }}>
+          <DockSlot />
+        </fieldset>
 
         {hasNav && <BottomNav label="Game" items={NAV} active={tab} onChange={setTab} />}
       </div>
