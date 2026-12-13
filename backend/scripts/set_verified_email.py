@@ -14,8 +14,8 @@ import sys
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
 
+import clock
 from database import SessionLocal
-from email_links import now
 from models import User
 
 
@@ -42,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Refused: {email} is already the email of the User {other.username}. Nothing changed.", file=sys.stderr)
             return 1
         user.email = email
-        user.email_verified_at = now()
+        user.email_verified_at = clock.now()
         db.commit()
         print(f"{username}: email set to {email} and marked verified.")
         return 0

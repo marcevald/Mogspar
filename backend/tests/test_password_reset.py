@@ -1,6 +1,6 @@
 """Resetting a forgotten password by a link sent to the User's email."""
 
-from conftest import bearer, client, disable_user, login, mailbox, register  # noqa: F401
+from conftest import bearer, client, clock, disable_user, login, login_header, mailbox, register  # noqa: F401
 
 NEW_PASSWORD = "new-password-456"
 
@@ -101,10 +101,10 @@ def test_a_reset_link_works_only_once(client, mailbox):
     assert login(client, password=NEW_PASSWORD).status_code == 200
 
 
-def test_a_reset_link_expires_after_an_hour(client, mailbox):
+def test_a_reset_link_expires_after_an_hour(client, mailbox, clock):
     register(client)
     forgot(client, "alice")
-    mailbox.advance_clock(minutes=61)
+    clock.advance(minutes=61)
 
     resp = reset(client, mailbox.latest_token())
 
@@ -113,10 +113,10 @@ def test_a_reset_link_expires_after_an_hour(client, mailbox):
     assert login(client).status_code == 200
 
 
-def test_a_reset_link_still_works_within_the_hour(client, mailbox):
+def test_a_reset_link_still_works_within_the_hour(client, mailbox, clock):
     register(client)
     forgot(client, "alice")
-    mailbox.advance_clock(minutes=59)
+    clock.advance(minutes=59)
 
     assert reset(client, mailbox.latest_token()).status_code == 200
 
@@ -186,3 +186,20 @@ def test_a_token_from_just_before_a_reset_is_refused_even_within_the_same_second
 
     assert client.get("/auth/me", headers=bearer(first)).status_code == 401
     assert client.get("/auth/me", headers=bearer(second)).status_code == 200
+
+
+def test_tokens_follow_the_app_clock_after_a_reset(client, mailbox, clock):
+    # A login token's issue time and the reset's time come from the same clock, so moving
+    # it neither lets a token from before the reset through nor refuses one from after.
+    register(client)
+    before_reset = login_header(client)
+    clock.advance(hours=2)
+    forgot(client, "alice")
+    from_reset = bearer(reset(client, mailbox.latest_token()).json()["access_token"])
+    clock.advance(minutes=5)
+
+    from_login = login_header(client, password=NEW_PASSWORD)
+
+    assert client.get("/auth/me", headers=before_reset).status_code == 401
+    assert client.get("/auth/me", headers=from_reset).status_code == 200
+    assert client.get("/auth/me", headers=from_login).status_code == 200

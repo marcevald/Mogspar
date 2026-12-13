@@ -13,9 +13,12 @@ The autouse `mailbox` fixture replaces `mail.send_email` with a `FakeMailbox` th
 
 - `mailbox.messages`, `mailbox.sent_to(address)`, `mailbox.latest(to=None)` → a `SentMail` (`to`, `subject`, `body`, `link`, `token`).
 - `mailbox.latest_link(to=None)`, `mailbox.latest_token(to=None)`.
-- `mailbox.advance_clock(hours=49)`: moves the clock links are checked against, so a link expires without sleeping.
 - `mailbox.fail_sending()`: every send raises `mail.MailError`, as a Resend outage would.
-- Each fresh mailbox also forgets the Resend limit's history (`email_links.requested_send`), so the limit is tested as it runs in production, with `advance_clock` instead of waiting; it does not depend on `TESTING`.
+- Each fresh mailbox also forgets the Resend limit's history (`email_links.requested_send`), so the limit is tested as it runs in production, with `clock.advance` instead of waiting; it does not depend on `TESTING`.
+
+## The fake clock (`conftest.py`)
+
+The autouse `clock` fixture replaces `clock.now`, the app's one clock, with real time plus an offset. Ask for `clock` by name and call `clock.advance(hours=49)` to make a link expire, or a limit's window pass, without sleeping. Login tokens' `iat` and `password_changed_at` move with it.
 
 ## Helpers (`conftest.py`)
 

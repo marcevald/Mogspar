@@ -2,12 +2,12 @@
 
 import logging
 import os
-from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
+import clock
 import email_links
 import mail
 from auth import create_access_token, get_logged_in_user, hash_password, verify_password
@@ -180,9 +180,9 @@ def verify_email(request: Request, body: VerifyEmailRequest, db: Session = Depen
         if _used_by_another_user(db, link.new_email, user):
             raise HTTPException(status_code=400, detail=EMAIL_TAKEN)
         user.email = link.new_email
-        user.email_verified_at = email_links.now()
+        user.email_verified_at = clock.now()
     elif user.email_verified_at is None:
-        user.email_verified_at = email_links.now()
+        user.email_verified_at = clock.now()
     db.commit()
     return EmailVerified()
 
@@ -212,12 +212,12 @@ def reset_password(request: Request, body: ResetPasswordRequest, db: Session = D
     user = link.user
     if not user.is_active:
         raise HTTPException(status_code=400, detail="Account is disabled")
-    changed_at = datetime.now(timezone.utc)
+    changed_at = clock.now()
     user.password_hash = hash_password(body.new_password)
-    user.password_changed_at = changed_at.replace(tzinfo=None)
+    user.password_changed_at = changed_at
     # The link reached the User's email, which proves it as much as a verify link would
     if user.email_verified_at is None:
-        user.email_verified_at = email_links.now()
+        user.email_verified_at = clock.now()
     db.commit()
     # Issued at the moment of the change, so this token works and every earlier one is refused
     return Token(access_token=create_access_token({"sub": user.username}, issued_at=changed_at))

@@ -8,10 +8,11 @@ of that purpose stop working.
 import hashlib
 import secrets
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+import clock
 import mail
 from config import settings
 from models import EmailLink, EmailLinkPurpose, User
@@ -44,7 +45,7 @@ def requested_send(user: User):
     succeeds is counted, so a User whose mail failed can try again straight away.
     Kept in memory: a restart forgets it, as it does the login rate limits.
     """
-    started = now()
+    started = clock.now()
     longest = max(window for window, _, _ in REQUESTED_SEND_LIMITS)
     recent = [t for t in _requested_sends.get(user.id, []) if t > started - longest]
     for window, most, message in REQUESTED_SEND_LIMITS:
@@ -52,14 +53,6 @@ def requested_send(user: User):
             raise TooManySends(message)
     yield
     _requested_sends[user.id] = recent + [started]
-
-
-def now() -> datetime:
-    """The current time in UTC, naive like the other datetimes in the database.
-
-    The tests' fake mailbox moves this clock to make links expire.
-    """
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def _hash(token: str) -> str:
@@ -80,7 +73,7 @@ def _create(db: Session, user: User, purpose: EmailLinkPurpose, lifetime: timede
         purpose=purpose,
         token_hash=_hash(token),
         new_email=new_email,
-        expires_at=now() + lifetime,
+        expires_at=clock.now() + lifetime,
     ))
     db.commit()
     return token
@@ -96,9 +89,9 @@ def use(db: Session, token: str, purpose: EmailLinkPurpose) -> EmailLink:
         raise InvalidLink("This link is not valid. Ask for a new one.")
     if link.used_at is not None:
         raise InvalidLink("This link has already been used. Ask for a new one.")
-    if link.expires_at <= now():
+    if link.expires_at <= clock.now():
         raise InvalidLink("This link has expired. Ask for a new one.")
-    link.used_at = now()
+    link.used_at = clock.now()
     return link
 
 

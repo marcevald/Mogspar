@@ -2,7 +2,7 @@
 
 from sqlalchemy import text
 
-from conftest import client, login_header, mailbox, register, verify  # noqa: F401
+from conftest import client, clock, login_header, mailbox, register, verify  # noqa: F401
 from database import engine
 
 
@@ -52,16 +52,16 @@ def test_a_link_works_only_once(client, mailbox):
     assert "already been used" in resp.json()["detail"]
 
 
-def test_a_verify_link_still_works_just_before_it_expires(client, mailbox):
+def test_a_verify_link_still_works_just_before_it_expires(client, mailbox, clock):
     register(client)
-    mailbox.advance_clock(hours=47, minutes=59)
+    clock.advance(hours=47, minutes=59)
 
     assert verify(client, mailbox.latest_token()).status_code == 200
 
 
-def test_an_expired_verify_link_is_refused(client, mailbox):
+def test_an_expired_verify_link_is_refused(client, mailbox, clock):
     register(client)
-    mailbox.advance_clock(hours=48, minutes=1)
+    clock.advance(hours=48, minutes=1)
 
     resp = verify(client, mailbox.latest_token())
 
@@ -174,11 +174,11 @@ def test_resend_answers_502_and_logs_when_mail_fails(client, mailbox, caplog):
 # Resend is rate-limited per User: about 1 a minute and 5 an hour
 # ---------------------------------------------------------------------------
 
-def test_a_second_resend_within_a_minute_is_refused(client, mailbox):
+def test_a_second_resend_within_a_minute_is_refused(client, mailbox, clock):
     register(client)
     headers = login_header(client)
     assert resend(client, headers).status_code == 200
-    mailbox.advance_clock(seconds=30)
+    clock.advance(seconds=30)
 
     resp = resend(client, headers)
 
@@ -187,25 +187,25 @@ def test_a_second_resend_within_a_minute_is_refused(client, mailbox):
     assert len(mailbox.sent_to("alice@example.com")) == 2   # the one from registering, and one resend
 
 
-def test_resend_works_again_after_a_minute(client, mailbox):
+def test_resend_works_again_after_a_minute(client, mailbox, clock):
     register(client)
     headers = login_header(client)
     resend(client, headers)
-    mailbox.advance_clock(seconds=61)
+    clock.advance(seconds=61)
 
     assert resend(client, headers).status_code == 200
 
 
-def test_a_sixth_resend_within_an_hour_is_refused_until_the_hour_is_up(client, mailbox):
+def test_a_sixth_resend_within_an_hour_is_refused_until_the_hour_is_up(client, mailbox, clock):
     register(client)
     headers = login_header(client)
     for _ in range(5):
         assert resend(client, headers).status_code == 200
-        mailbox.advance_clock(minutes=2)
+        clock.advance(minutes=2)
 
     assert resend(client, headers).status_code == 429
 
-    mailbox.advance_clock(minutes=51)   # the first resend is now more than an hour ago
+    clock.advance(minutes=51)   # the first resend is now more than an hour ago
     assert resend(client, headers).status_code == 200
 
 

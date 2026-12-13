@@ -1,6 +1,6 @@
 """Changing a User's email: the new address takes effect only once the link sent to it is opened."""
 
-from conftest import client, login, login_header, mailbox, me, register, register_and_login, verify  # noqa: F401
+from conftest import client, clock, login, login_header, mailbox, me, register, register_and_login, verify  # noqa: F401
 
 
 def change_email(client, headers, email):
@@ -81,11 +81,11 @@ def test_me_shows_the_pending_address_until_its_link_is_opened(client, mailbox):
     assert me(client, headers)["pending_email"] is None
 
 
-def test_a_second_change_replaces_the_pending_address_and_its_link(client, mailbox):
+def test_a_second_change_replaces_the_pending_address_and_its_link(client, mailbox, clock):
     headers = register_and_login(client)
     change_email(client, headers, "typo@new.exmaple")
     old_token = mailbox.latest_token(to="typo@new.exmaple")
-    mailbox.advance_clock(minutes=2)
+    clock.advance(minutes=2)
 
     change_email(client, headers, "alice@new.example")
 
@@ -98,10 +98,10 @@ def resend(client, headers):
     return client.post("/auth/resend-verification", headers=headers)
 
 
-def test_resend_with_a_pending_change_goes_to_the_pending_address(client, mailbox):
+def test_resend_with_a_pending_change_goes_to_the_pending_address(client, mailbox, clock):
     headers = register_and_login(client)
     change_email(client, headers, "alice@new.example")
-    mailbox.advance_clock(minutes=2)
+    clock.advance(minutes=2)
 
     resp = resend(client, headers)
 
@@ -116,10 +116,10 @@ def test_change_email_needs_a_login(client):
     assert client.post("/auth/change-email", json={"email": "alice@new.example"}).status_code == 401
 
 
-def test_change_email_shares_the_resend_limit(client, mailbox):
+def test_change_email_shares_the_resend_limit(client, mailbox, clock):
     headers = register_and_login(client)
     assert resend(client, headers).status_code == 200
-    mailbox.advance_clock(seconds=30)
+    clock.advance(seconds=30)
 
     resp = change_email(client, headers, "alice@new.example")
 
@@ -127,9 +127,9 @@ def test_change_email_shares_the_resend_limit(client, mailbox):
     assert mailbox.sent_to("alice@new.example") == []
     assert me(client, headers)["pending_email"] is None
 
-    mailbox.advance_clock(seconds=31)
+    clock.advance(seconds=31)
     assert change_email(client, headers, "alice@new.example").status_code == 200
-    mailbox.advance_clock(seconds=30)
+    clock.advance(seconds=30)
     assert resend(client, headers).status_code == 429
 
 
@@ -170,11 +170,11 @@ def test_with_a_pending_change_a_password_reset_goes_to_the_current_address(clie
     assert me(client, headers)["pending_email"] == "alice@new.example"
 
 
-def test_changing_back_to_the_current_address_cancels_the_pending_change(client, mailbox):
+def test_changing_back_to_the_current_address_cancels_the_pending_change(client, mailbox, clock):
     headers = register_and_login(client)
     change_email(client, headers, "alice@new.example")
     pending_token = mailbox.latest_token(to="alice@new.example")
-    mailbox.advance_clock(minutes=2)
+    clock.advance(minutes=2)
 
     resp = change_email(client, headers, "Alice@Example.com")
 

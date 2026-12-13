@@ -23,6 +23,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+import clock as app_clock
 import email_links
 import mail
 from main import app
@@ -79,19 +80,12 @@ class SentMail:
 
 
 class FakeMailbox:
-    """Stands in for `mail.send_email`: keeps every message instead of sending it.
-
-    Also owns the clock that one-time email links are checked against, so a test
-    can make a link expire with `advance_clock(hours=...)` instead of sleeping.
-    """
+    """Stands in for `mail.send_email`: keeps every message instead of sending it."""
 
     def __init__(self, monkeypatch):
         self.messages: list[SentMail] = []
         self._failing = False
-        self._clock_offset = timedelta()
         monkeypatch.setattr(mail, "send_email", self._send)
-        real_now = email_links.now
-        monkeypatch.setattr(email_links, "now", lambda: real_now() + self._clock_offset)
         # Forget earlier tests' requested sends: User ids are reused once the tables are wiped.
         monkeypatch.setattr(email_links, "_requested_sends", {})
 
@@ -119,15 +113,30 @@ class FakeMailbox:
         """Make every send raise `mail.MailError`, as a Resend outage would."""
         self._failing = failing
 
-    def advance_clock(self, **delta) -> None:
-        """Move the email links' clock forward, e.g. `advance_clock(hours=49)`."""
-        self._clock_offset += timedelta(**delta)
-
 
 @pytest.fixture(autouse=True)
 def mailbox(monkeypatch):
     """Every test gets a fresh fake mailbox; ask for it by name to read the mail."""
     return FakeMailbox(monkeypatch)
+
+
+class FakeClock:
+    """Stands in for `clock.now`, the app's one clock: real time plus however far a test moved it."""
+
+    def __init__(self, monkeypatch):
+        self._offset = timedelta()
+        real_now = app_clock.now
+        monkeypatch.setattr(app_clock, "now", lambda: real_now() + self._offset)
+
+    def advance(self, **delta) -> None:
+        """Move the app's clock forward, e.g. `advance(hours=49)` to make a link expire."""
+        self._offset += timedelta(**delta)
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    """Every test gets the app's clock at real time; ask for `clock` by name to move it."""
+    return FakeClock(monkeypatch)
 
 
 def _current_mailbox() -> FakeMailbox:
