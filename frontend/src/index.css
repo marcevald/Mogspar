@@ -633,7 +633,7 @@
     border-bottom: 1px solid var(--border-t);
   }
   .rtable thead th { background: var(--bg-secondary); font-size: 13px; font-weight: 600; padding: 10px 4px; }
-  .rtable tbody th, .rtable tfoot th {
+  .rtable tbody th {
     position: sticky;
     left: 0;
     z-index: 1;
@@ -643,9 +643,9 @@
     border-right: 1px solid var(--border-t);
   }
   .rtable thead th:first-child { position: sticky; left: 0; z-index: 2; border-right: 1px solid var(--border-t); }
-  .rtable tfoot th, .rtable tfoot td { background: var(--bg-secondary); border-bottom: none; font-family: 'Lora', serif; font-size: 17px; font-weight: 600; }
-  .rtable tfoot th { font-family: inherit; font-size: 13px; color: var(--text-secondary); }
-  .rtable .me { background: var(--accent-bg); }
+  .rtable .rt-total th, .rtable .rt-total td { background: var(--bg-secondary); border-bottom: 2px solid var(--border-t); font-family: 'Lora', serif; font-size: 17px; font-weight: 600; }
+  .rtable .rt-total th { font-family: inherit; font-size: 13px; color: var(--text-secondary); }
+  .rtable .me, .rtable .rt-total .me { background: var(--accent-bg); }
   .rt-score { font-family: 'Lora', serif; font-size: 16px; font-weight: 600; }
   .rt-sub { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
 

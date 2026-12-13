@@ -1254,8 +1254,17 @@ function ScoresTab({ scoreboard, user }) {
                   ))}
                 </tr>
               </thead>
+              {/* Totals first, then the newest round at the top */}
+              <tbody className="rt-total">
+                <tr>
+                  <th scope="row">Total</th>
+                  {players.map(p => (
+                    <td key={p.username} className={p.username === user?.username ? 'me' : undefined}>{p.total_score}</td>
+                  ))}
+                </tr>
+              </tbody>
               <tbody>
-                {rounds.map(r => {
+                {[...rounds].reverse().map(r => {
                   const byName = Object.fromEntries(r.results.map(x => [x.username, x]))
                   return (
                     <tr key={r.round_number}>
@@ -1280,14 +1289,6 @@ function ScoresTab({ scoreboard, user }) {
                   )
                 })}
               </tbody>
-              <tfoot>
-                <tr>
-                  <th scope="row">Total</th>
-                  {players.map(p => (
-                    <td key={p.username} className={p.username === user?.username ? 'me' : undefined}>{p.total_score}</td>
-                  ))}
-                </tr>
-              </tfoot>
             </table>
           </div>
         </>
