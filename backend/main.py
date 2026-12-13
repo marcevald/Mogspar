@@ -10,6 +10,7 @@ from config import settings
 from database import Base, engine
 import models  # noqa: F401 — registers all ORM models with Base.metadata
 from limiter import limiter
+from startup_check import check_user_data
 from routers import auth as auth_router, games as games_router, rounds as rounds_router
 from routers import players as players_router, stats as stats_router
 
@@ -24,6 +25,8 @@ _MIGRATIONS = [
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Refuse to start if the live Users break a rule login relies on; this only reads
+    check_user_data(engine)
     # Create tables and run incremental migrations on startup
     Base.metadata.create_all(bind=engine)
     with engine.connect() as conn:

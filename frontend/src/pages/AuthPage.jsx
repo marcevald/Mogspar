@@ -61,7 +61,7 @@ function LoginForm({ login, navigate }) {
   return (
     <form onSubmit={handleSubmit}>
       <div className="fld">
-        <label>Username</label>
+        <label>Username or email</label>
         <input className="inp" value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" required />
       </div>
       <div className="fld">

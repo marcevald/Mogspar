@@ -26,6 +26,12 @@ class UserCreate(BaseModel):
             raise ValueError("username must be 50 characters or fewer")
         return v
 
+    @field_validator("email")
+    @classmethod
+    def email_lowercase(cls, v: str) -> str:
+        # Emails are matched case-insensitively at login, so they are stored in lowercase.
+        return v.lower()
+
     @field_validator("password")
     @classmethod
     def password_valid(cls, v: str) -> str:
