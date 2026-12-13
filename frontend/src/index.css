@@ -528,6 +528,18 @@
   .hero-main { font-size: 18px; font-weight: 600; margin-top: 4px; line-height: 1.3; }
   .hero-sub { font-size: 15px; opacity: .9; margin-top: 2px; }
   .hero.wait { background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--border-t); }
+  /* Play your cards: every bid is in */
+  .hero.play { flex-direction: column; text-align: center; gap: 4px; padding: 28px 20px 24px; }
+  .play-suits { font-size: 26px; letter-spacing: 12px; padding-left: 12px; opacity: .85; }
+  .play-title { font-family: 'Lora', serif; font-size: 34px; font-weight: 600; line-height: 1.15; }
+  .play-mine {
+    align-self: stretch;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+    font-size: 17px;
+    font-weight: 600;
+  }
 
   /* Trick entry rows */
   .tkrow {

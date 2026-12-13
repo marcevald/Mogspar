@@ -70,6 +70,9 @@ export default function GamePage() {
   const [tab, setTab] = useState('round')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  // The round whose tricks the game master chose to enter, from "Play your cards"; kept
+  // here, not in RoundTab, so a look at the Scores tab doesn't send them back
+  const [enteringRound, setEnteringRound] = useState(null)
   const unreachable = useUnreachable()
 
   const refresh = useCallback(async () => {
@@ -154,6 +157,8 @@ export default function GamePage() {
                   numPlayers={numPlayers}
                   refresh={refresh}
                   user={user}
+                  enteringRound={enteringRound}
+                  setEnteringRound={setEnteringRound}
                 />
           )}
           {hasNav && tab === 'info' && (
@@ -674,7 +679,7 @@ function AbandonedView({ game, isGM, scoreboard, user, refresh }) {
 // Round tab dispatcher
 // ---------------------------------------------------------------------------
 
-function RoundTab({ game, activeRound, scoreboard, isGM, numPlayers, refresh, user }) {
+function RoundTab({ game, activeRound, scoreboard, isGM, numPlayers, refresh, user, enteringRound, setEnteringRound }) {
   const nextRoundNum = completedRoundsOf(scoreboard) + 1
   const nextCards = cardsForRound(nextRoundNum, numPlayers, game)
   const total = totalRounds(numPlayers, game)
@@ -722,9 +727,22 @@ function RoundTab({ game, activeRound, scoreboard, isGM, numPlayers, refresh, us
   }
 
   if (activeRound.status === 'playing') {
-    return isGM
-      ? <TrickEntryView key={activeRound.round_number} game={game} round={activeRound} refresh={refresh} />
-      : <PlayingPlayerView round={activeRound} game={game} user={user} numPlayers={numPlayers} />
+    if (isGM && enteringRound === activeRound.round_number) {
+      return <TrickEntryView key={activeRound.round_number} game={game} round={activeRound} refresh={refresh} />
+    }
+    return (
+      <PlayCardsView
+        game={game}
+        round={activeRound}
+        user={user}
+        numPlayers={numPlayers}
+        isGM={isGM}
+        onEnterTricks={() => {
+          setEnteringRound(activeRound.round_number)
+          document.querySelector('main.cont')?.scrollTo({ top: 0 })
+        }}
+      />
+    )
   }
 
   return null
@@ -1265,25 +1283,52 @@ function TrickEntryView({ game, round, refresh }) {
 // Playing phase — player view
 // ---------------------------------------------------------------------------
 
-function PlayingPlayerView({ round, game, user, numPlayers }) {
+// Between bidding and trick entry: every bid is in, now the hand is played. Everyone sees
+// this; the game master moves on to entering tricks from its dock.
+function PlayCardsView({ game, round, user, numPlayers, isGM, onEnterTricks }) {
+  const cards = round.cards_per_player
+  const bidTotal = round.bids.reduce((sum, b) => sum + b.bid, 0)
   const myBid = round.bids.find(b => b.username === user?.username)?.bid
+  // The last-bidder rule keeps the bids from adding up to the tricks there are
+  const over = bidTotal > cards
+  const spare = cards - bidTotal
 
   return (
     <>
-      {myBid !== undefined ? (
-        <section className="hero" aria-label="Your bid">
-          <div className="hero-num">{myBid}</div>
-          <div style={{ flex: 1 }}>
-            <div className="hero-lbl">Your bid</div>
-            <div className="hero-main">Win exactly {myBid} trick{myBid !== 1 ? 's' : ''}</div>
-            <div className="hero-sub">Playing · the game master enters the tricks after</div>
+      <section className="hero play" aria-label="Play your cards">
+        <div className="play-suits" aria-hidden="true">♠ ♥ ♣ ♦</div>
+        <h2 className="play-title">Play your cards!</h2>
+        <div className="hero-sub">
+          {cards} card{cards !== 1 ? 's' : ''} each · ♠ beats all suits
+        </div>
+        {myBid !== undefined && (
+          <div className="play-mine">
+            You bid {myBid}: win exactly {myBid} trick{myBid !== 1 ? 's' : ''}
           </div>
-        </section>
-      ) : (
-        <div className="alt alti">Playing · the game master enters the tricks after.</div>
-      )}
+        )}
+      </section>
+
+      <div className={`alt ${over ? 'altw' : 'alti'}`} style={{ marginTop: 12 }}>
+        {over
+          ? `${bidTotal} tricks bid, only ${cards} to win: someone will miss.`
+          : `${bidTotal} trick${bidTotal !== 1 ? 's' : ''} bid out of ${cards}: ${spare} trick${spare !== 1 ? 's' : ''} nobody wants.`}
+      </div>
+
       <h2 className="slbl">Bids this round</h2>
       <BidList game={game} round={round} user={user} numPlayers={numPlayers} showNext={false} />
+
+      {isGM ? (
+        <Dock label="Enter tricks">
+          <div className="dock-hint">When the last trick is played, enter who won what.</div>
+          <button type="button" className="btnp" onClick={onEnterTricks}>
+            Enter tricks <IconNext />
+          </button>
+        </Dock>
+      ) : (
+        <p className="txt-s" style={{ textAlign: 'center', marginTop: 12 }}>
+          The game master enters the tricks after the last one.
+        </p>
+      )}
     </>
   )
 }
