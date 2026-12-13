@@ -29,13 +29,17 @@ class UserCreate(BaseModel):
     @field_validator("email")
     @classmethod
     def email_lowercase(cls, v: str) -> str:
-        # Emails are matched case-insensitively at login, so they are stored in lowercase.
-        return v.lower()
+        return _email_lowercase(v)
 
     @field_validator("password")
     @classmethod
     def password_valid(cls, v: str) -> str:
         return _password_valid(v)
+
+
+def _email_lowercase(v: str) -> str:
+    # Emails are matched case-insensitively at login, so they are stored in lowercase.
+    return v.lower()
 
 
 def _password_valid(v: str) -> str:
@@ -51,6 +55,7 @@ class UserResponse(BaseModel):
     email: str
     is_active: bool
     email_verified: bool
+    pending_email: str | None = None   # a new address waiting for its verify link to be opened
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -62,6 +67,15 @@ class VerifyEmailRequest(BaseModel):
 
 class EmailVerified(BaseModel):
     email_verified: bool = True
+
+
+class ChangeEmailRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def email_lowercase(cls, v: str) -> str:
+        return _email_lowercase(v)
 
 
 class LinkSent(BaseModel):

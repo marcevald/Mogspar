@@ -102,19 +102,37 @@ def use(db: Session, token: str, purpose: EmailLinkPurpose) -> EmailLink:
     return link
 
 
-def send_verify_link(db: Session, user: User) -> None:
-    """Mail the User a new verify link. Raises `mail.MailError` if it can't be sent."""
-    token = _create(db, user, EmailLinkPurpose.verify, VERIFY_LINK_LIFETIME)
+def pending_email(db: Session, user: User) -> str | None:
+    """The new address of the User's email change still waiting for its link to be opened, or None.
+
+    Stays pending after the link expires, so Resend can send a fresh one to it.
+    """
+    link = db.query(EmailLink).filter(
+        EmailLink.user_id == user.id,
+        EmailLink.purpose == EmailLinkPurpose.verify,
+        EmailLink.used_at.is_(None),
+    ).first()   # sending a verify link deletes the older unused ones, so there is at most one
+    return link.new_email if link else None
+
+
+def send_verify_link(db: Session, user: User, new_email: str | None = None) -> None:
+    """Mail the User a new verify link. Raises `mail.MailError` if it can't be sent.
+
+    With `new_email` (an email change) the link goes to that address and swaps it in when
+    opened; otherwise it goes to the User's current address and verifies it.
+    """
+    token = _create(db, user, EmailLinkPurpose.verify, VERIFY_LINK_LIFETIME, new_email=new_email)
     link = f"{settings.app_base_url}/verify-email?token={token}"
     mail.send_email(
-        to=user.email,
+        to=new_email or user.email,
         subject="Confirm your email for Møgspar",
         body=(
             f"Hi {user.username},\n\n"
             "Open this link to confirm that this is your email address:\n\n"
             f"{link}\n\n"
             f"The link works once and expires in {VERIFY_LINK_LIFETIME.total_seconds() / 3600:.0f} hours. "
-            "If you didn't sign up for Møgspar, you can ignore this email.\n"
+            + ("If you didn't ask to use this address for Møgspar" if new_email else "If you didn't sign up for Møgspar")
+            + ", you can ignore this email.\n"
         ),
     )
 

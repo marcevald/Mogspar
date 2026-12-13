@@ -1,20 +1,29 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../api'
 import Spinner from '../components/Spinner'
 import StatsView from '../components/StatsView'
+import ChangeEmailForm from '../components/ChangeEmailForm'
 
 export default function HomePage() {
-  const { user, logout } = useAuth()
+  const { user, logout, refreshUser } = useAuth()
   const navigate = useNavigate()
   const [games, setGames] = useState([])
   const [loading, setLoading] = useState(true)
   const [creating, setCreating] = useState(false)
   const [tab, setTab] = useState('home')
+  const [changingEmail, setChangingEmail] = useState(false)
+  // While an email change waits for its link, the refresh also re-reads `/auth/me`,
+  // so the new address shows once the link has been opened (in this browser or another)
+  const pendingEmail = useRef(null)
+  pendingEmail.current = user?.pending_email
 
   useEffect(() => {
-    const fetch = () => api.games.list().then(setGames).catch(() => {})
+    const fetch = () => {
+      if (pendingEmail.current) refreshUser().catch(() => {})
+      return api.games.list().then(setGames).catch(() => {})
+    }
     fetch().finally(() => setLoading(false))
     let id = setInterval(fetch, 10000)
 
@@ -33,7 +42,7 @@ export default function HomePage() {
       clearInterval(id)
       document.removeEventListener('visibilitychange', onVisibility)
     }
-  }, [])
+  }, [refreshUser])
 
   const activeGames = games.filter(g => g.status === 'lobby' || g.status === 'active' || g.status === 'abandoned')
   const pastGames = games.filter(g => g.status === 'finished')
@@ -118,11 +127,32 @@ export default function HomePage() {
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
               <div className="av" style={{ width: 48, height: 48, fontSize: 20 }}>{initial}</div>
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <div style={{ fontWeight: 500 }}>{user?.username}</div>
-                <div className="txt-s">{user?.email}</div>
+                <div className="txt-s" style={{ overflowWrap: 'anywhere' }}>
+                  {user?.email}
+                  {!changingEmail && (
+                    <>
+                      {' · '}
+                      <button type="button" className="txt-lnk" style={{ padding: 0 }} onClick={() => setChangingEmail(true)}>
+                        Change
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
             </div>
+            {user?.pending_email && (
+              <div className="alt altw">
+                Waiting for you to open the link sent to <strong>{user.pending_email}</strong>.
+                Until then, your email stays {user.email}.
+              </div>
+            )}
+            {changingEmail && (
+              <div style={{ marginBottom: 16 }}>
+                <ChangeEmailForm onSent={() => setChangingEmail(false)} onCancel={() => setChangingEmail(false)} />
+              </div>
+            )}
             <button className="btns" style={{ width: '100%' }} onClick={logout}>Sign out</button>
           </div>
         )}

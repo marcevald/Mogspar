@@ -17,6 +17,7 @@ from limiter import limiter
 from models import EmailLinkPurpose, Player, User
 from schemas import (
     AuthConfig,
+    ChangeEmailRequest,
     EmailVerified,
     ForgotPasswordReply,
     ForgotPasswordRequest,
@@ -49,6 +50,14 @@ def _find_by_identifier(db: Session, identifier: str) -> User | None:
     if "@" in identifier:
         return db.query(User).filter(User.email == identifier.lower()).first()
     return db.query(User).filter(User.username == identifier).first()
+
+
+EMAIL_TAKEN = "This email is already used by another User"
+
+
+def _used_by_another_user(db: Session, email: str, user: User) -> bool:
+    """Whether a User other than `user` has this (lowercase) email."""
+    return db.query(User).filter(User.email == email, User.id != user.id).first() is not None
 
 
 @router.post("/register", response_model=Token, status_code=status.HTTP_201_CREATED)
@@ -110,22 +119,49 @@ def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Ses
 
 
 @router.get("/me", response_model=UserResponse)
-def me(current_user: User = Depends(get_logged_in_user)):
-    return current_user
+def me(current_user: User = Depends(get_logged_in_user), db: Session = Depends(get_db)):
+    response = UserResponse.model_validate(current_user)
+    response.pending_email = email_links.pending_email(db, current_user)
+    return response
 
 
 @router.post("/resend-verification", response_model=LinkSent)
 def resend_verification(current_user: User = Depends(get_logged_in_user), db: Session = Depends(get_db)):
-    """Mail the logged-in User a new verify link to their current address (1 a minute, 5 an hour)."""
+    """Mail the logged-in User a new verify link (1 a minute, 5 an hour): to the address of a
+    pending email change if there is one, otherwise to their current address."""
+    pending = email_links.pending_email(db, current_user)
     try:
         with email_links.requested_send(current_user):
-            email_links.send_verify_link(db, current_user)
+            email_links.send_verify_link(db, current_user, new_email=pending)
     except email_links.TooManySends as exc:
         raise HTTPException(status_code=429, detail=str(exc))
     except mail.MailError:
         logger.exception("Could not send the verify link to User %s", current_user.username)
         raise HTTPException(status_code=502, detail="The email could not be sent. Please try again in a moment.")
-    return LinkSent(sent_to=current_user.email)
+    return LinkSent(sent_to=pending or current_user.email)
+
+
+@router.post("/change-email", response_model=LinkSent)
+def change_email(body: ChangeEmailRequest, current_user: User = Depends(get_logged_in_user),
+                 db: Session = Depends(get_db)):
+    """Mail a verify link to a new address; the current one stays until that link is opened.
+
+    Allowed with or without a Verified email, so a typo made at sign-up can be corrected.
+    Shares Resend's limit.
+    """
+    if _used_by_another_user(db, body.email, current_user):
+        raise HTTPException(status_code=400, detail=EMAIL_TAKEN)
+    # Changing back to the current address cancels a pending change: the link just verifies it
+    new_email = None if body.email == current_user.email else body.email
+    try:
+        with email_links.requested_send(current_user):
+            email_links.send_verify_link(db, current_user, new_email=new_email)
+    except email_links.TooManySends as exc:
+        raise HTTPException(status_code=429, detail=str(exc))
+    except mail.MailError:
+        logger.exception("Could not send the verify link for User %s's new email", current_user.username)
+        raise HTTPException(status_code=502, detail="The email could not be sent. Please try again in a moment.")
+    return LinkSent(sent_to=body.email)
 
 
 @router.post("/verify-email", response_model=EmailVerified)
@@ -137,8 +173,16 @@ def verify_email(request: Request, body: VerifyEmailRequest, db: Session = Depen
     except email_links.InvalidLink as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
-    if link.user.email_verified_at is None:
-        link.user.email_verified_at = email_links.now()
+    user = link.user
+    if link.new_email is not None:
+        # An email change: the address the link reached becomes the User's Verified email,
+        # unless another User has taken it since the link was sent
+        if _used_by_another_user(db, link.new_email, user):
+            raise HTTPException(status_code=400, detail=EMAIL_TAKEN)
+        user.email = link.new_email
+        user.email_verified_at = email_links.now()
+    elif user.email_verified_at is None:
+        user.email_verified_at = email_links.now()
     db.commit()
     return EmailVerified()
 

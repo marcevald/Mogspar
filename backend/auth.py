@@ -52,7 +52,8 @@ def get_logged_in_user(
 ) -> User:
     """The User the login token belongs to, Verified email or not.
 
-    Only for what an unverified User may still do: `GET /auth/me` and resending the verify link.
+    Only for what an unverified User may still do: `GET /auth/me`, resending the verify link
+    and changing their email.
     Everything else uses `get_current_user`.
     """
     credentials_exc = HTTPException(
