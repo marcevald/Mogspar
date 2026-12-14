@@ -121,6 +121,11 @@ class PlayerResponse(BaseModel):
         return cls(id=player.id, username=player.username, is_registered=player.user_id is not None)
 
 
+class FrequentPlayerResponse(PlayerResponse):
+    """A Player and how many finished games they shared with the logged-in User."""
+    games_together: int
+
+
 # ---------------------------------------------------------------------------
 # Games
 # ---------------------------------------------------------------------------

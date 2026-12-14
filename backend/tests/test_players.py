@@ -72,3 +72,124 @@ def test_search_player_shape(client):
     player = resp.json()[0]
     assert "username" in player
     assert "is_registered" in player
+
+
+def test_search_players_returns_at_most_20_by_default(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    code = client.post("/games", headers=alice).json()["code"]
+    for i in range(25):
+        client.post(f"/games/{code}/gm-add", json={"username": f"guest{i:02d}"}, headers=alice)
+    assert len(client.get("/players", headers=alice).json()) == 20
+
+
+def test_search_players_limit_lists_everyone(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    code = client.post("/games", headers=alice).json()["code"]
+    for i in range(25):
+        client.post(f"/games/{code}/gm-add", json={"username": f"guest{i:02d}"}, headers=alice)
+    resp = client.get("/players?limit=500", headers=alice)
+    assert len(resp.json()) == 26   # the 25 guests and alice
+
+
+def test_search_players_limit_out_of_range_rejected(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    assert client.get("/players?limit=0", headers=alice).status_code == 422
+    assert client.get("/players?limit=501", headers=alice).status_code == 422
+
+
+# ---------------------------------------------------------------------------
+# GET /players/frequent: who the logged-in User has played the most games with
+# ---------------------------------------------------------------------------
+
+def _game_with(client, gm_headers, names, finish=True):
+    """A game of the GM plus name-only Players `names`, started and, by default, finished."""
+    code = client.post("/games", headers=gm_headers).json()["code"]
+    for name in names:
+        client.post(f"/games/{code}/gm-add", json={"username": name}, headers=gm_headers)
+    client.post(f"/games/{code}/start", headers=gm_headers)
+    if finish:
+        assert client.post(f"/games/{code}/finish", headers=gm_headers).status_code == 200
+    return code
+
+
+def test_frequent_players_most_games_first(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    _game_with(client, alice, ["carol", "dave"])
+    _game_with(client, alice, ["carol", "erik"])
+    _game_with(client, alice, ["carol", "dave"])
+
+    resp = client.get("/players/frequent", headers=alice)
+    assert resp.status_code == 200
+    assert [(p["username"], p["games_together"]) for p in resp.json()] == [
+        ("carol", 3), ("dave", 2), ("erik", 1),
+    ]
+
+
+def test_frequent_players_ties_by_name(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    _game_with(client, alice, ["zoe", "bo"])
+    assert [p["username"] for p in client.get("/players/frequent", headers=alice).json()] == ["bo", "zoe"]
+
+
+def test_frequent_players_leaves_out_yourself(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    _game_with(client, alice, ["carol"])
+    assert "alice" not in [p["username"] for p in client.get("/players/frequent", headers=alice).json()]
+
+
+def test_frequent_players_counts_only_finished_games(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    _game_with(client, alice, ["carol"])
+    _game_with(client, alice, ["dave"], finish=False)          # still active
+    code = client.post("/games", headers=alice).json()["code"]  # still in the lobby
+    client.post(f"/games/{code}/gm-add", json={"username": "erik"}, headers=alice)
+
+    assert [p["username"] for p in client.get("/players/frequent", headers=alice).json()] == ["carol"]
+
+
+def test_frequent_players_differ_per_user(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    bob = register_and_login(client, "bob", "bob@example.com")
+    _game_with(client, alice, ["carol"])
+    _game_with(client, bob, ["dave"])
+
+    assert [p["username"] for p in client.get("/players/frequent", headers=alice).json()] == ["carol"]
+    assert [p["username"] for p in client.get("/players/frequent", headers=bob).json()] == ["dave"]
+
+
+def test_frequent_players_counts_games_you_joined(client):
+    """A game counts for every Player in it, not only for its game master."""
+    alice = register_and_login(client, "alice", "alice@example.com")
+    bob = register_and_login(client, "bob", "bob@example.com")
+    code = client.post("/games", headers=alice).json()["code"]
+    client.post(f"/games/{code}/join", headers=bob)
+    client.post(f"/games/{code}/gm-add", json={"username": "carol"}, headers=alice)
+    client.post(f"/games/{code}/start", headers=alice)
+    client.post(f"/games/{code}/finish", headers=alice)
+
+    frequent = client.get("/players/frequent", headers=bob).json()
+    assert [(p["username"], p["is_registered"]) for p in frequent] == [("alice", True), ("carol", False)]
+
+
+def test_frequent_players_at_most_8(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    _game_with(client, alice, [f"guest{i}" for i in range(10)])
+    assert len(client.get("/players/frequent", headers=alice).json()) == 8
+
+
+def test_frequent_players_empty_without_games(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    assert client.get("/players/frequent", headers=alice).json() == []
+
+
+def test_frequent_players_requires_auth(client):
+    assert client.get("/players/frequent").status_code == 401
+
+
+def test_search_players_a_to_z_ignores_case(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    code = client.post("/games", headers=alice).json()["code"]
+    for name in ("Bo", "carl", "Anna"):
+        client.post(f"/games/{code}/gm-add", json={"username": name}, headers=alice)
+    names = [p["username"] for p in client.get("/players", headers=alice).json()]
+    assert names == ["alice", "Anna", "Bo", "carl"]

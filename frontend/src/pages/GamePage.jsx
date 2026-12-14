@@ -5,7 +5,7 @@ import { api } from '../api'
 import Spinner from '../components/Spinner'
 import BottomNav from '../components/BottomNav'
 import { Dock, DockProvider, DockSlot } from '../components/Dock'
-import { IconBack, IconCards, IconChart, IconInfo, IconCheck, IconNext } from '../components/Icons'
+import { IconBack, IconCards, IconChart, IconInfo, IconCheck, IconNext, IconPlus } from '../components/Icons'
 import SetupSteps from '../components/SetupSteps'
 import NoConnectionScreen from '../components/NoConnectionScreen'
 import { useUnreachable } from '../connection'
@@ -285,6 +285,19 @@ function LobbyView({ game, isGM, refresh, navigate }) {
   const [searching, setSearching] = useState(false)
   const [addingPlayer, setAddingPlayer] = useState(null)
 
+  // Quick-add (GM only): who the GM often plays with, and everyone
+  const [frequent, setFrequent] = useState([])
+  const [everyone, setEveryone] = useState(null)
+  const [showEveryone, setShowEveryone] = useState(false)
+
+  // A failed load only hides the quick-add row: search still works
+  function loadQuickAdd() {
+    api.players.frequent().then(setFrequent).catch(() => {})
+    api.players.everyone().then(setEveryone).catch(() => {})
+  }
+
+  useEffect(() => { if (isGM) loadQuickAdd() }, [isGM])
+
   useEffect(() => {
     if (!userSet) setCustomMax(absoluteMax)
     else if (customMax > absoluteMax) setCustomMax(absoluteMax)
@@ -324,6 +337,8 @@ function LobbyView({ game, isGM, refresh, navigate }) {
       setSearchQuery('')
       setSearchResults([])
       await refresh()
+      // A new name becomes a player, so "Everyone" changes
+      if (!everyone?.some(p => p.username === username)) loadQuickAdd()
     } catch (e) {
       setErr(e.message)
     } finally {
@@ -452,18 +467,13 @@ function LobbyView({ game, isGM, refresh, navigate }) {
   const trimmed = searchQuery.trim()
   const exactMatch = searchResults.some(r => r.username.toLowerCase() === trimmed.toLowerCase())
   const showAddNew = trimmed.length >= 2 && !exactMatch && !searching
+  const notInGame = p => !inGameUsernames.has(p.username)
+  const usualLeft = frequent.filter(notInGame)
+  const othersLeft = (everyone ?? []).filter(notInGame)
+  const quickChips = showEveryone ? othersLeft : usualLeft
 
   return (
     <>
-      <div className="cblk">
-        <div className="clbl">Game code</div>
-        <div className="cval">{game.code}</div>
-        <button type="button" className="btns" style={{ marginTop: 12, flex: 'none', width: '100%' }}
-          onClick={() => navigator.clipboard?.writeText(game.code)}>
-          Copy code
-        </button>
-      </div>
-
       {isGM && game.players.length < 26 && (
         <>
           <h2 className="slbl">Add players</h2>
@@ -513,6 +523,33 @@ function LobbyView({ game, isGM, refresh, navigate }) {
               </button>
             )}
           </div>
+
+          {(quickChips.length > 0 || othersLeft.length > 0) && (
+            <>
+              <div className="chips-head">
+                {quickChips.length > 0 && (
+                  <h2 className="slbl">{showEveryone ? 'Everyone · A–Z' : 'You often play with'}</h2>
+                )}
+                {othersLeft.length > 0 && (
+                  <button type="button" className="txt-lnk" onClick={() => setShowEveryone(s => !s)}>
+                    {showEveryone ? 'Show fewer' : `Everyone (${othersLeft.length})`}
+                  </button>
+                )}
+              </div>
+              {quickChips.length > 0 && (
+                <div className="chips">
+                  {quickChips.map(p => (
+                    <button key={p.id} type="button" className="chip"
+                      onClick={() => handleAddPlayer(p.username)}
+                      disabled={addingPlayer !== null}
+                      aria-label={`Add ${p.username}`}>
+                      <IconPlus size={18} />{p.username}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </>
       )}
 
@@ -557,7 +594,7 @@ function LobbyView({ game, isGM, refresh, navigate }) {
           <div className="prow">
             <div className="seat empty">{game.players.length + 1}</div>
             <div className="txt-s" style={{ flex: 1 }}>
-              {isGM ? 'Search above to add players…' : 'Waiting for players…'}
+              {isGM ? 'Add players above…' : 'Waiting for players…'}
             </div>
           </div>
         )}
