@@ -58,6 +58,12 @@ def _get_game_player(game: Game, user: User) -> GamePlayer:
     return gp
 
 
+def _check_can_view(game: Game, user: User) -> None:
+    """403 unless the User has a seat in the game or is an admin: admins may read any game."""
+    if not user.is_admin:
+        _get_game_player(game, user)
+
+
 @router.post("/{code}/rounds", response_model=RoundResponse, status_code=status.HTTP_201_CREATED)
 def create_round(
     code: str,
@@ -109,7 +115,7 @@ def get_round(
     current_user: User = Depends(get_current_user),
 ):
     game = _get_active_game(code, db)
-    _get_game_player(game, current_user)
+    _check_can_view(game, current_user)
 
     round_ = (
         db.query(Round)
@@ -349,7 +355,7 @@ def get_results(
     current_user: User = Depends(get_current_user),
 ):
     game = _get_game(code, db)
-    _get_game_player(game, current_user)
+    _check_can_view(game, current_user)
 
     round_ = (
         db.query(Round)
@@ -393,7 +399,7 @@ def get_scoreboard(
     current_user: User = Depends(get_current_user),
 ):
     game = _get_game(code, db)
-    _get_game_player(game, current_user)
+    _check_can_view(game, current_user)
 
     totals: dict[int, int] = {gp.player_id: 0 for gp in game.players}
     rounds_played: dict[int, int] = {gp.player_id: 0 for gp in game.players}

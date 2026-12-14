@@ -390,7 +390,7 @@ def _filter_finished_games(
         raise HTTPException(status_code=400, detail="Game is not finished")
     if variant is not None and game.variant != variant:
         return []
-    if current_user is not None:
+    if current_user is not None and not current_user.is_admin:  # admins may read any game
         is_player = any(gp.player.user_id == current_user.id for gp in game.players)
         if not is_player:
             raise HTTPException(status_code=403, detail="You are not a player in this game")

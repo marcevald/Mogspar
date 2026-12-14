@@ -52,6 +52,7 @@ Where things are and how a change fits in. Rules a reviewer checks are in `CODIN
   - `get_admin_user`: `get_current_user` plus `is_admin`, else 403 `Admins only`. For `routers/admin.py`.
   - `get_logged_in_user`: a valid login token only, for what an unverified User may still do: `GET /auth/me`, `POST /auth/resend-verification` and `POST /auth/change-email`. Checks on the token itself (such as the one against `password_changed_at`) belong here, so both enforce them.
 - Name-only Players the GM adds have no User and no email; the Verified-email rule is only about the User making the request.
+- Reading a game's rounds, results, scoreboard and game stats needs a seat in it (403 `You are not a player in this game`), except for admins, who may read any game (`_check_can_view` in `rounds.py`, and `scope=game` in `stats.py`). Writing (bids, results, lobby actions) never opens to admins.
 - GM-only: `if game.game_master_id != current_user.id: raise HTTPException(403, ...)`. Look-ups: `_get_game` (404) and `_get_active_game` (404, 400 if not active) in `rounds.py`.
 - A broken rule is `HTTPException(400, detail="English sentence")`; the frontend shows `detail` as is. Not found is 404, not allowed 403.
 - Input checks that need no database go in the schema (`field_validator`); checks against game state go in the endpoint.
