@@ -1,4 +1,4 @@
-"""Admin routes: every User and every Game, with their activity, and deleting either. Admins only."""
+"""Admin routes: every User, guest and Game, with their activity, and deleting them. Admins only."""
 
 from datetime import datetime
 from typing import Literal
@@ -95,6 +95,71 @@ def delete_user(user_id: int, force: bool = False,
     db.delete(user)
     db.commit()
     return {"detail": f"{user.username} deleted"}
+
+
+# ---------------------------------------------------------------------------
+# Guests: name-only Players, added by a game master by name (no User)
+
+
+class AdminGuest(BaseModel):
+    id: int                           # the Player's id
+    username: str
+    created_at: datetime
+    games_played: int                 # finished games they had a seat in
+    current_games: list[CurrentGame]  # lobby, active or paused games they have a seat in
+
+
+@router.get("/guests", response_model=list[AdminGuest])
+def list_guests(db: Session = Depends(get_db), admin: User = Depends(get_admin_user)):
+    guests = db.query(Player).filter(Player.user_id.is_(None)).order_by(Player.username).all()
+    result = []
+    for guest in guests:
+        games = [gp.game for gp in guest.game_players]
+        result.append(AdminGuest(
+            id=guest.id,
+            username=guest.username,
+            created_at=guest.created_at,
+            games_played=sum(1 for g in games if g.status == GameStatus.finished),
+            current_games=[CurrentGame(code=g.code, status=g.status)
+                           for g in sorted(games, key=lambda g: g.created_at, reverse=True)
+                           if g.status in _CURRENT],
+        ))
+    return result
+
+
+@router.delete("/guests/{player_id}", response_model=dict)
+def delete_guest(player_id: int, force: bool = False,
+                 db: Session = Depends(get_db), admin: User = Depends(get_admin_user)):
+    """Delete a guest.
+
+    A guest's bids and scores have nothing to fall back to, so one with a seat in a game that has
+    started (active, paused or finished) can't be deleted (400). A seat in a lobby is taken away
+    with the guest, with the seats behind closing up, but only with `force` (else 409).
+    """
+    guest = db.get(Player, player_id)
+    if guest is None or guest.user_id is not None:
+        raise HTTPException(status_code=404, detail="Guest not found")
+
+    seats = list(guest.game_players)
+    played = [gp.game for gp in seats if gp.game.status != GameStatus.lobby]
+    if played:
+        codes = ", ".join(g.code for g in played)
+        raise HTTPException(status_code=400,
+                            detail=f"{guest.username} has played in games ({codes}) and can't be deleted")
+    if seats and not force:
+        codes = ", ".join(gp.game.code for gp in seats)
+        raise HTTPException(status_code=409, detail=f"{guest.username} is in a lobby now ({codes})")
+
+    for gp in seats:
+        game, removed_seat = gp.game, gp.seat_index
+        db.delete(gp)
+        db.flush()
+        for other in game.players:
+            if other.seat_index > removed_seat:
+                other.seat_index -= 1
+    db.delete(guest)
+    db.commit()
+    return {"detail": f"{guest.username} deleted"}
 
 
 # ---------------------------------------------------------------------------

@@ -257,3 +257,102 @@ def test_admin_deletes_a_game(client):
 def test_deleting_an_unknown_game_is_404(client):
     boss = admin_header(client)
     assert client.delete("/admin/games/NOPE00", headers=boss).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Guests: name-only Players (no User)
+
+
+def guests_by_name(client, headers):
+    resp = client.get("/admin/guests", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return {g["username"]: g for g in resp.json()}
+
+
+def lobby_with_guests(client, gm_headers, *names):
+    code = client.post("/games", headers=gm_headers).json()["code"]
+    for name in names:
+        client.post(f"/games/{code}/gm-add", json={"username": name}, headers=gm_headers)
+    return code
+
+
+def test_guests_list_only_name_only_players(client):
+    boss = admin_header(client)
+    lobby_with_guests(client, boss, "farmor")
+    guests = guests_by_name(client, boss)
+    assert set(guests) == {"farmor"}
+    assert set(guests["farmor"]) == {"id", "username", "created_at", "games_played", "current_games"}
+
+
+def test_guests_count_finished_games_and_list_current_ones(client):
+    boss = admin_header(client)
+    done = lobby_with_guests(client, boss, "farmor")
+    client.post(f"/games/{done}/start", headers=boss)
+    client.post(f"/games/{done}/finish", headers=boss)
+    waiting = lobby_with_guests(client, boss, "farmor")
+
+    farmor = guests_by_name(client, boss)["farmor"]
+    assert farmor["games_played"] == 1
+    assert farmor["current_games"] == [{"code": waiting, "status": "lobby"}]
+
+
+def test_guests_list_is_for_admins_only(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    assert client.get("/admin/guests", headers=alice).status_code == 403
+    assert client.delete("/admin/guests/1", headers=alice).status_code == 403
+    assert client.get("/admin/guests").status_code == 401
+
+
+def test_delete_a_guest_with_no_games(client):
+    boss = admin_header(client)
+    code = lobby_with_guests(client, boss, "typo")
+    guest_id = guests_by_name(client, boss)["typo"]["id"]
+    client.delete(f"/games/{code}/players/{guest_id}", headers=boss)   # the GM took them out again
+
+    assert client.delete(f"/admin/guests/{guest_id}", headers=boss).status_code == 200
+    assert "typo" not in guests_by_name(client, boss)
+    assert client.get("/players?q=typo", headers=boss).json() == []
+
+
+def test_delete_a_guest_in_a_lobby_asks_for_force(client):
+    boss = admin_header(client)
+    code = lobby_with_guests(client, boss, "farmor", "ida")
+    farmor_id = guests_by_name(client, boss)["farmor"]["id"]
+
+    resp = client.delete(f"/admin/guests/{farmor_id}", headers=boss)
+    assert resp.status_code == 409
+    assert code in resp.json()["detail"]
+
+    assert client.delete(f"/admin/guests/{farmor_id}?force=true", headers=boss).status_code == 200
+    seats = {p["username"]: p["seat_index"] for p in client.get(f"/games/{code}", headers=boss).json()["players"]}
+    assert seats == {"boss": 0, "ida": 1}   # the seats close up
+
+
+def test_delete_a_guest_who_played_a_started_game_refused(client):
+    boss = admin_header(client)
+    code = lobby_with_guests(client, boss, "farmor")
+    client.post(f"/games/{code}/start", headers=boss)
+    farmor_id = guests_by_name(client, boss)["farmor"]["id"]
+
+    resp = client.delete(f"/admin/guests/{farmor_id}?force=true", headers=boss)
+    assert resp.status_code == 400
+    assert code in resp.json()["detail"]
+    assert "farmor" in guests_by_name(client, boss)
+
+
+def test_delete_a_guest_who_played_a_finished_game_refused(client):
+    boss = admin_header(client)
+    code = lobby_with_guests(client, boss, "farmor")
+    client.post(f"/games/{code}/start", headers=boss)
+    client.post(f"/games/{code}/finish", headers=boss)
+    farmor_id = guests_by_name(client, boss)["farmor"]["id"]
+
+    assert client.delete(f"/admin/guests/{farmor_id}?force=true", headers=boss).status_code == 400
+
+
+def test_delete_guest_refuses_a_registered_player(client):
+    boss = admin_header(client)
+    lobby_with_guests(client, boss)   # gives boss a Player
+    boss_player = client.get("/players?q=boss", headers=boss).json()[0]["id"]
+    assert client.delete(f"/admin/guests/{boss_player}", headers=boss).status_code == 404
+    assert client.delete("/admin/guests/99999", headers=boss).status_code == 404

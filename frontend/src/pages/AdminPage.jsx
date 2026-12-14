@@ -160,18 +160,97 @@ function UserRow({ u, isMe, onDeleted }) {
         <span>Last seen</span><span style={{ color: 'var(--text-primary)' }}>{ago(u.last_seen_at)}</span>
         <span>Games played</span><span style={{ color: 'var(--text-primary)' }}>{u.games_played}</span>
         <span>In a game now</span>
-        <span>
-          {u.current_games.length === 0 ? <span style={{ color: 'var(--text-primary)' }}>No</span> : u.current_games.map(g => (
-            <Link key={g.code} to={`/game/${g.code}`} className={`bdg ${STATUS_CLASS[g.status]}`}
-              style={{ marginRight: 4, fontSize: 10, textDecoration: 'none' }}>
-              {g.code} · {STATUS_LABEL[g.status]}
-            </Link>
-          ))}
-        </span>
+        <span><CurrentGames games={u.current_games} /></span>
         <span>Registered</span><span style={{ color: 'var(--text-primary)' }}>{parseUtc(u.created_at)?.toLocaleDateString()}</span>
       </div>
       {err && <p style={{ fontSize: 12, color: 'var(--red-text)', marginTop: 8 }}>{err}</p>}
     </div>
+  )
+}
+
+function CurrentGames({ games }) {
+  if (games.length === 0) return <span style={{ color: 'var(--text-primary)' }}>No</span>
+  return games.map(g => (
+    <Link key={g.code} to={`/game/${g.code}`} className={`bdg ${STATUS_CLASS[g.status]}`}
+      style={{ marginRight: 4, fontSize: 10, textDecoration: 'none' }}>
+      {g.code} · {STATUS_LABEL[g.status]}
+    </Link>
+  ))
+}
+
+function GuestRow({ g, onDeleted }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  // A guest's bids and scores have nothing to fall back to: only a guest who never sat in a
+  // started game can go (the backend refuses the rest too)
+  const hasPlayed = g.games_played > 0 || g.current_games.some(c => c.status !== 'lobby')
+
+  async function handleDelete() {
+    if (!confirm(`Delete the guest ${g.username}? This cannot be undone.`)) return
+    setBusy(true)
+    setErr('')
+    try {
+      try {
+        await api.admin.deleteGuest(g.id)
+      } catch (e) {
+        if (e.status !== 409) throw e
+        if (!confirm(`${e.message}. Delete anyway? They are taken out of those lobbies.`)) return
+        await api.admin.deleteGuest(g.id, true)
+      }
+      onDeleted()
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="card">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+        <div style={{ minWidth: 0, fontWeight: 500, overflowWrap: 'anywhere' }}>{g.username}</div>
+        <button className="btns"
+          style={{ flex: 'none', width: 'auto', color: 'var(--red-text)', borderColor: 'var(--red-text)' }}
+          onClick={handleDelete} disabled={busy || hasPlayed}>
+          {busy ? '…' : 'Delete'}
+        </button>
+      </div>
+      <div className="txt-s" style={{ marginTop: 8, display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 12, rowGap: 2 }}>
+        <span>Games played</span><span style={{ color: 'var(--text-primary)' }}>{g.games_played}</span>
+        <span>In a game now</span><span><CurrentGames games={g.current_games} /></span>
+        <span>Added</span><span style={{ color: 'var(--text-primary)' }}>{parseUtc(g.created_at)?.toLocaleDateString()}</span>
+      </div>
+      {hasPlayed && <p className="txt-s" style={{ marginTop: 8 }}>Has played, so can’t be deleted: their scores are part of those games.</p>}
+      {err && <p style={{ fontSize: 12, color: 'var(--red-text)', marginTop: 8 }}>{err}</p>}
+    </div>
+  )
+}
+
+function GuestsView({ onCount }) {
+  const [guests, setGuests] = useState(null)
+  const [error, setError] = useState('')
+
+  const load = useCallback(async () => {
+    try {
+      const list = await api.admin.guests()
+      setGuests(list)
+      onCount(list.length)
+      setError('')
+    } catch (e) {
+      setError(e.message)
+    }
+  }, [onCount])
+
+  useEffect(() => { load() }, [load])
+
+  return (
+    <>
+      <p className="txt-s" style={{ marginBottom: 8 }}>Players added by name, with no account.</p>
+      {error && <div className="alt altw">{error}</div>}
+      {guests === null && !error && <Spinner className="mt-8" />}
+      {guests?.length === 0 && <p className="txt-s" style={{ textAlign: 'center' }}>No guests.</p>}
+      {guests?.map(g => <GuestRow key={g.id} g={g} onDeleted={load} />)}
+    </>
   )
 }
 
@@ -180,6 +259,7 @@ export default function AdminPage() {
   const [view, setView] = useState('users')
   const [users, setUsers] = useState(null)
   const [error, setError] = useState('')
+  const [guestCount, setGuestCount] = useState(null)
 
   const load = useCallback(async () => {
     try {
@@ -199,16 +279,21 @@ export default function AdminPage() {
       <div className="ahead">
         <div>
           <div className="atitle">♠ Admin</div>
-          <div className="asub">{view === 'games' ? 'All games' : users ? `${users.length} registered users` : 'Registered users'}</div>
+          <div className="asub">
+            {view === 'games' ? 'All games'
+              : view === 'guests' ? (guestCount === null ? 'Guests' : `${guestCount} guests`)
+              : users ? `${users.length} registered users` : 'Registered users'}
+          </div>
         </div>
         <Link to="/" className="btns" style={{ flex: 'none', width: 'auto', textDecoration: 'none' }}>Back</Link>
       </div>
       <div className="cont">
         <div className="tabs">
           <button className={`tab ${view === 'users' ? 'on' : ''}`} onClick={() => { setView('users'); load() }}>Users</button>
+          <button className={`tab ${view === 'guests' ? 'on' : ''}`} onClick={() => setView('guests')}>Guests</button>
           <button className={`tab ${view === 'games' ? 'on' : ''}`} onClick={() => setView('games')}>Games</button>
         </div>
-        {view === 'games' ? <GamesView /> : (
+        {view === 'games' ? <GamesView /> : view === 'guests' ? <GuestsView onCount={setGuestCount} /> : (
           <>
             {error && <div className="alt altw">{error}</div>}
             {users === null && !error && <Spinner className="mt-8" />}
