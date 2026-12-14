@@ -24,17 +24,22 @@ class UserCreate(BaseModel):
     @field_validator("username")
     @classmethod
     def username_valid(cls, v: str) -> str:
-        v = v.strip()
-        if len(v) < 3:
-            raise ValueError("username must be at least 3 characters")
-        if len(v) > 50:
-            raise ValueError("username must be 50 characters or fewer")
-        return v
+        return _username_valid(v)
 
     @field_validator("password")
     @classmethod
     def password_valid(cls, v: str) -> str:
         return _password_valid(v)
+
+
+def _username_valid(v: str) -> str:
+    """The username rules, for register and change username ("@" is checked in the endpoint)."""
+    v = v.strip()
+    if len(v) < 3:
+        raise ValueError("username must be at least 3 characters")
+    if len(v) > 50:
+        raise ValueError("username must be 50 characters or fewer")
+    return v
 
 
 def _password_valid(v: str) -> str:
@@ -68,6 +73,15 @@ class EmailVerified(BaseModel):
 
 class ChangeEmailRequest(BaseModel):
     email: LowercaseEmail
+
+
+class ChangeUsernameRequest(BaseModel):
+    username: str
+
+    @field_validator("username")
+    @classmethod
+    def username_valid(cls, v: str) -> str:
+        return _username_valid(v)
 
 
 class LinkSent(BaseModel):

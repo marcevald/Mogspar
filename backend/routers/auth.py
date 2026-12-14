@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 import clock
 import email_links
 import mail
-from auth import create_access_token, get_logged_in_user, hash_password, mark_seen, verify_password
+from auth import create_access_token, get_current_user, get_logged_in_user, hash_password, mark_seen, verify_password
 from config import settings
 from database import get_db
 from limiter import limiter
@@ -18,6 +18,7 @@ from models import EmailLinkPurpose, Player, User
 from schemas import (
     AuthConfig,
     ChangeEmailRequest,
+    ChangeUsernameRequest,
     EmailVerified,
     ForgotPasswordReply,
     ForgotPasswordRequest,
@@ -55,6 +56,19 @@ def _find_by_identifier(db: Session, identifier: str) -> User | None:
 EMAIL_TAKEN = "This email is already used by another User"
 
 
+def _check_username_free(db: Session, username: str, user: User | None = None) -> None:
+    """400 unless `username` may be `user`'s (or a new User's): no "@" and no other User has it.
+
+    Checked here rather than in the schema so the frontend gets a 400 with a readable detail.
+    Login tells usernames from emails by the "@".
+    """
+    if "@" in username:
+        raise HTTPException(status_code=400, detail='Username cannot contain "@"')
+    other = db.query(User).filter(User.username == username).first()
+    if other is not None and other is not user:
+        raise HTTPException(status_code=400, detail="Username already taken")
+
+
 def _send_requested_verify_link(db: Session, user: User, new_email: str | None) -> None:
     """Mail a verify link the logged-in User asked for (Resend, change email).
 
@@ -75,12 +89,7 @@ def _send_requested_verify_link(db: Session, user: User, new_email: str | None) 
 def register(request: Request, body: UserCreate, db: Session = Depends(get_db)):
     if settings.invite_code and body.invite_code != settings.invite_code:
         raise HTTPException(status_code=403, detail="Invalid invite code")
-    # Checked here rather than in the schema so the frontend gets a 400 with a readable detail.
-    # Login tells usernames from emails by the "@".
-    if "@" in body.username:
-        raise HTTPException(status_code=400, detail='Username cannot contain "@"')
-    if db.query(User).filter(User.username == body.username).first():
-        raise HTTPException(status_code=400, detail="Username already taken")
+    _check_username_free(db, body.username)
     if email_links.other_user_with_email(db, body.email):
         raise HTTPException(status_code=400, detail="Email already registered")
 
@@ -160,6 +169,27 @@ def change_email(body: ChangeEmailRequest, current_user: User = Depends(get_logg
     new_email = None if body.email == current_user.email else body.email
     _send_requested_verify_link(db, current_user, new_email=new_email)
     return LinkSent(sent_to=body.email)
+
+
+@router.post("/change-username", response_model=Token)
+def change_username(body: ChangeUsernameRequest, current_user: User = Depends(get_current_user),
+                    db: Session = Depends(get_db)):
+    """Rename the logged-in User and their Player, and return a login token for the new name.
+
+    A login token names its User by username, so tokens for the old name (other devices)
+    stop working. A name a name-only Player has is taken too: Players' names are unique.
+    """
+    _check_username_free(db, body.username, current_user)
+    player = current_user.player
+    other_player = db.query(Player).filter(Player.username == body.username).first()
+    if other_player is not None and other_player is not player:
+        raise HTTPException(status_code=400, detail="Username already taken")
+
+    current_user.username = body.username
+    if player is not None:
+        player.username = body.username
+    db.commit()
+    return Token(access_token=create_access_token({"sub": current_user.username}))
 
 
 @router.post("/verify-email", response_model=EmailVerified)

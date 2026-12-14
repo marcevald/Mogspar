@@ -5,6 +5,7 @@ import { api } from '../api'
 import Spinner from '../components/Spinner'
 import StatsView from '../components/StatsView'
 import ChangeEmailForm from '../components/ChangeEmailForm'
+import ChangeUsernameForm from '../components/ChangeUsernameForm'
 import InstallCard from '../components/InstallCard'
 import BottomNav from '../components/BottomNav'
 import { IconCards, IconChart, IconUser, IconNext, IconPlus } from '../components/Icons'
@@ -23,6 +24,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true)
   const [tab, setTab] = useState('home')
   const [changingEmail, setChangingEmail] = useState(false)
+  const [changingUsername, setChangingUsername] = useState(false)
   // Without a connection the list stays loading (not "No games yet") until a poll gets through
   function loadGames() {
     api.games.list()
@@ -111,10 +113,21 @@ export default function HomePage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
               <div className="av" style={{ width: 52, height: 52, fontSize: 22 }}>{initial}</div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 17, fontWeight: 600 }}>{user?.username}</div>
+                <div style={{ fontSize: 17, fontWeight: 600, overflowWrap: 'anywhere' }}>
+                  {user?.username}
+                  {!changingUsername && !changingEmail && (
+                    <>
+                      {' '}
+                      <button type="button" className="txt-lnk" style={{ padding: 0, fontSize: 13, fontWeight: 400 }}
+                        onClick={() => setChangingUsername(true)}>
+                        Change
+                      </button>
+                    </>
+                  )}
+                </div>
                 <div className="txt-s" style={{ overflowWrap: 'anywhere' }}>
                   {user?.email}
-                  {!changingEmail && (
+                  {!changingEmail && !changingUsername && (
                     <>
                       {' · '}
                       <button type="button" className="txt-lnk" style={{ padding: 0 }} onClick={() => setChangingEmail(true)}>
@@ -129,6 +142,11 @@ export default function HomePage() {
               <div className="alt altw">
                 Waiting for you to open the link sent to <strong>{user.pending_email}</strong>.
                 Until then, your email stays {user.email}.
+              </div>
+            )}
+            {changingUsername && (
+              <div style={{ marginBottom: 16 }}>
+                <ChangeUsernameForm onDone={() => setChangingUsername(false)} onCancel={() => setChangingUsername(false)} />
               </div>
             )}
             {changingEmail && (

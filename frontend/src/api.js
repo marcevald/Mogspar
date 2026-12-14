@@ -94,6 +94,7 @@ export const api = {
     verifyEmail: (token) => request('POST', '/auth/verify-email', { token }, false),
     resendVerification: () => request('POST', '/auth/resend-verification'),
     changeEmail: (email) => request('POST', '/auth/change-email', { email }),
+    changeUsername: (username) => request('POST', '/auth/change-username', { username }),
     forgotPassword: (identifier) => request('POST', '/auth/forgot-password', { identifier }, false),
     resetPassword: (token, new_password) =>
       request('POST', '/auth/reset-password', { token, new_password }, false),
