@@ -154,6 +154,7 @@ export const api = {
     deleteGuest: (id, force = false) => request('DELETE', `/admin/guests/${id}${force ? '?force=true' : ''}`),
     games: (status) => request('GET', `/admin/games?status=${status}`),
     deleteGame: (code) => request('DELETE', `/admin/games/${code}`),
+    activity: () => request('GET', '/admin/activity'),
   },
 
   rounds: {

@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -14,6 +15,13 @@ from startup_check import check_user_data
 from routers import auth as auth_router, games as games_router, rounds as rounds_router
 from routers import players as players_router, stats as stats_router
 from routers import admin as admin_router
+
+# The app's own loggers (`mogspar.*`) write INFO and up to the container log, next to uvicorn's
+# lines: logins, mails sent. Without this only warnings would show.
+_app_log_handler = logging.StreamHandler()
+_app_log_handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s - %(message)s"))
+logging.getLogger("mogspar").addHandler(_app_log_handler)
+logging.getLogger("mogspar").setLevel(logging.INFO)
 
 # Incremental column migrations (idempotent — silently ignored if column already exists)
 _MIGRATIONS = [

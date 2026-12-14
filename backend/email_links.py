@@ -7,6 +7,7 @@ used), since the ones the User asked for are what `REQUESTED_SEND_LIMITS` counts
 """
 
 import hashlib
+import logging
 import secrets
 from collections.abc import Callable
 from datetime import timedelta
@@ -17,6 +18,8 @@ import clock
 import mail
 from config import settings
 from models import EmailLink, EmailLinkPurpose, User
+
+logger = logging.getLogger("mogspar.mail")
 
 VERIFY_LINK_LIFETIME = timedelta(hours=48)
 RESET_LINK_LIFETIME = timedelta(hours=1)
@@ -88,6 +91,7 @@ def _send_link(db: Session, user: User, purpose: EmailLinkPurpose, lifetime: tim
         db.delete(link)
         db.commit()
         raise
+    logger.info("Sent a %s link to User %s", purpose.value, user.username)
 
     db.query(EmailLink).filter(
         EmailLink.user_id == user.id,

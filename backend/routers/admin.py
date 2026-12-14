@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from auth import get_admin_user
 from database import get_db
-from models import EmailLink, Game, GameStatus, GameVariant, Player, RoundStatus, User
+from models import EmailLink, EmailLinkPurpose, Game, GameStatus, GameVariant, LoginEvent, Player, RoundStatus, User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -92,6 +92,7 @@ def delete_user(user_id: int, force: bool = False,
         player.user_id = None
     db.query(Game).filter(Game.game_master_id == user.id).update({Game.game_master_id: admin.id})
     db.query(EmailLink).filter(EmailLink.user_id == user.id).delete()
+    db.query(LoginEvent).filter(LoginEvent.user_id == user.id).delete()
     db.delete(user)
     db.commit()
     return {"detail": f"{user.username} deleted"}
@@ -227,3 +228,47 @@ def delete_game(code: str, db: Session = Depends(get_db), admin: User = Depends(
     db.delete(game)  # cascades to game_players, rounds → bids & trick_results
     db.commit()
     return {"detail": f"Game {code} deleted"}
+
+
+# ---------------------------------------------------------------------------
+# Activity: recent logins and mails
+
+ACTIVITY_LIMIT = 100  # the newest this many of each
+
+
+class AdminLogin(BaseModel):
+    at: datetime
+    username: str | None   # null: the name typed matched no User
+    success: bool
+
+
+class AdminMail(BaseModel):
+    at: datetime
+    username: str
+    purpose: EmailLinkPurpose
+    to: str                # the new address for an email change, else the User's address
+    requested: bool        # the User asked for it (Resend, change email)
+    opened: bool           # the link was used
+
+
+class AdminActivity(BaseModel):
+    logins: list[AdminLogin]
+    mails: list[AdminMail]
+
+
+@router.get("/activity", response_model=AdminActivity)
+def activity(db: Session = Depends(get_db), admin: User = Depends(get_admin_user)):
+    """The newest logins and mailed links, newest first. Every stored link is a mail that went
+    out: a link whose mail failed is deleted (`email_links._send_link`)."""
+    logins = (db.query(LoginEvent).order_by(LoginEvent.created_at.desc(), LoginEvent.id.desc())
+              .limit(ACTIVITY_LIMIT).all())
+    links = (db.query(EmailLink).order_by(EmailLink.created_at.desc(), EmailLink.id.desc())
+             .limit(ACTIVITY_LIMIT).all())
+    return AdminActivity(
+        logins=[AdminLogin(at=e.created_at, username=e.user.username if e.user else None, success=e.success)
+                for e in logins],
+        mails=[AdminMail(at=link.created_at, username=link.user.username, purpose=link.purpose,
+                         to=link.new_email or link.user.email, requested=link.requested,
+                         opened=link.used_at is not None)
+               for link in links],
+    )

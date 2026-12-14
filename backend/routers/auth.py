@@ -14,7 +14,7 @@ from auth import create_access_token, get_current_user, get_logged_in_user, hash
 from config import settings
 from database import get_db
 from limiter import limiter
-from models import EmailLinkPurpose, Player, User
+from models import EmailLinkPurpose, LoginEvent, Player, User
 from schemas import (
     AuthConfig,
     ChangeEmailRequest,
@@ -125,17 +125,34 @@ def register(request: Request, body: UserCreate, db: Session = Depends(get_db)):
 def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     user = _find_by_identifier(db, form.username)
     if not user or not verify_password(form.password, user.password_hash):
+        _record_login(db, user, success=False)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect username, email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
     if not user.is_active:
+        _record_login(db, user, success=False)
         raise HTTPException(status_code=400, detail="Account is disabled")
 
+    _record_login(db, user, success=True)
     mark_seen(db, user)
     token = create_access_token({"sub": user.username})
     return Token(access_token=token)
+
+
+def _record_login(db: Session, user: User | None, success: bool) -> None:
+    """Keep the login for the admin page's activity list and write it to the log.
+
+    The name typed is never logged or kept: for an unknown name it may be a password.
+    """
+    db.add(LoginEvent(user_id=user.id if user else None, success=success, created_at=clock.now()))
+    db.commit()
+    who = user.username if user else "an unknown name"
+    if success:
+        logger.info("Login: %s", who)
+    else:
+        logger.warning("Failed login: %s", who)
 
 
 @router.get("/me", response_model=UserResponse)

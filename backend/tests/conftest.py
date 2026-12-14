@@ -29,7 +29,7 @@ from main import app
 from database import engine
 
 # Tables in deletion order (children before parents)
-_TABLES = ("email_links", "trick_results", "bids", "rounds", "game_players", "games", "players", "users")
+_TABLES = ("email_links", "login_events", "trick_results", "bids", "rounds", "game_players", "games", "players", "users")
 
 
 @pytest.fixture(autouse=True)

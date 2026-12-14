@@ -87,6 +87,20 @@ class EmailLink(Base):
     user: Mapped["User"] = relationship()
 
 
+class LoginEvent(Base):
+    """One `POST /auth/login`, for the admin page's activity list. The name typed isn't kept:
+    `user_id` is null when it matched no User (a password typed into the name field stays out)."""
+    __tablename__ = "login_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, nullable=True)
+    # False for a wrong password, an unknown name, or a disabled User
+    success: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, index=True, nullable=False)
+
+    user: Mapped[Optional["User"]] = relationship()
+
+
 class Player(Base):
     """Represents any player — registered (user_id set) or unregistered (user_id None)."""
     __tablename__ = "players"

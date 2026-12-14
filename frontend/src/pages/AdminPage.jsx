@@ -111,6 +111,66 @@ function GamesView() {
   )
 }
 
+const MAIL_LABEL = { verify: 'Verify link', reset: 'Password reset' }
+
+// One line of the activity list: when, who, what, and a badge
+function ActivityRow({ at, who, what, badge, badgeClass, badgeStyle, first }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8,
+      padding: '8px 0', borderTop: first ? 'none' : '1px solid var(--border-t)' }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontWeight: 500, overflowWrap: 'anywhere' }}>{who}</div>
+        <div className="txt-s" style={{ overflowWrap: 'anywhere' }}>{stamp(at)} · {ago(at)}{what && <> · {what}</>}</div>
+      </div>
+      <span className={`bdg ${badgeClass}`} style={{ flex: 'none', fontSize: 10, ...badgeStyle }}>{badge}</span>
+    </div>
+  )
+}
+
+// The newest logins and mails (`GET /admin/activity`), re-read when the tab is opened
+function ActivityView() {
+  const [kind, setKind] = useState('logins')
+  const [data, setData] = useState(null)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    api.admin.activity().then(setData, e => setError(e.message))
+  }, [])
+
+  const failed = { background: 'var(--red-bg)', color: 'var(--red-text)' }
+  return (
+    <>
+      <div className="tabs">
+        <button className={`tab ${kind === 'logins' ? 'on' : ''}`} onClick={() => setKind('logins')}>Logins</button>
+        <button className={`tab ${kind === 'mails' ? 'on' : ''}`} onClick={() => setKind('mails')}>Emails</button>
+      </div>
+      {error && <div className="alt altw">{error}</div>}
+      {data === null && !error && <Spinner className="mt-8" />}
+      {data && kind === 'logins' && (
+        data.logins.length === 0 ? <p className="txt-s" style={{ textAlign: 'center' }}>No logins yet.</p> : (
+          <div className="card" style={{ paddingTop: 4, paddingBottom: 4 }}>
+            {data.logins.map((e, i) => (
+              <ActivityRow key={i} first={i === 0} at={e.at} who={e.username ?? 'Unknown name'}
+                badge={e.success ? 'Signed in' : 'Failed'} badgeClass={e.success ? 'bl' : ''}
+                badgeStyle={e.success ? undefined : failed} />
+            ))}
+          </div>
+        )
+      )}
+      {data && kind === 'mails' && (
+        data.mails.length === 0 ? <p className="txt-s" style={{ textAlign: 'center' }}>No emails sent yet.</p> : (
+          <div className="card" style={{ paddingTop: 4, paddingBottom: 4 }}>
+            {data.mails.map((m, i) => (
+              <ActivityRow key={i} first={i === 0} at={m.at} who={`${MAIL_LABEL[m.purpose]} to ${m.username}`} what={m.to}
+                badge={m.opened ? 'Opened' : 'Not opened'} badgeClass={m.opened ? 'bl' : 'bg'} />
+            ))}
+          </div>
+        )
+      )}
+    </>
+  )
+}
+
 function UserRow({ u, isMe, onDeleted }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -281,6 +341,7 @@ export default function AdminPage() {
           <div className="atitle">♠ Admin</div>
           <div className="asub">
             {view === 'games' ? 'All games'
+              : view === 'activity' ? 'Recent logins and emails'
               : view === 'guests' ? (guestCount === null ? 'Guests' : `${guestCount} guests`)
               : users ? `${users.length} registered users` : 'Registered users'}
           </div>
@@ -292,8 +353,9 @@ export default function AdminPage() {
           <button className={`tab ${view === 'users' ? 'on' : ''}`} onClick={() => { setView('users'); load() }}>Users</button>
           <button className={`tab ${view === 'guests' ? 'on' : ''}`} onClick={() => setView('guests')}>Guests</button>
           <button className={`tab ${view === 'games' ? 'on' : ''}`} onClick={() => setView('games')}>Games</button>
+          <button className={`tab ${view === 'activity' ? 'on' : ''}`} onClick={() => setView('activity')}>Activity</button>
         </div>
-        {view === 'games' ? <GamesView /> : view === 'guests' ? <GuestsView onCount={setGuestCount} /> : (
+        {view === 'games' ? <GamesView /> : view === 'activity' ? <ActivityView /> : view === 'guests' ? <GuestsView onCount={setGuestCount} /> : (
           <>
             {error && <div className="alt altw">{error}</div>}
             {users === null && !error && <Spinner className="mt-8" />}
