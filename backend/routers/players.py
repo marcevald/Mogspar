@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from auth import get_current_user
 from database import get_db
-from models import Game, GamePlayer, GameStatus, Player, User
+from models import Game, GamePlayer, GameStatus, GameVariant, Player, User
 from schemas import FrequentPlayerResponse, PlayerResponse
 
 router = APIRouter(prefix="/players", tags=["players"])
@@ -35,12 +35,14 @@ def search_players(
 
 @router.get("/frequent", response_model=list[FrequentPlayerResponse])
 def frequent_players(
+    variant: GameVariant | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     """The Players the logged-in User has shared the most finished games with, most first.
 
-    Ties go A–Z. Empty for a User with no Player yet or no finished games.
+    With `variant`, only finished games of that variant count. Ties go A–Z. Empty for a User
+    with no Player yet or no such finished games.
     """
     me = db.query(Player).filter(Player.user_id == current_user.id).first()
     if me is None:
@@ -51,6 +53,8 @@ def frequent_players(
         .join(Game, Game.id == GamePlayer.game_id)
         .filter(GamePlayer.player_id == me.id, Game.status == GameStatus.finished)
     )
+    if variant is not None:
+        my_finished_games = my_finished_games.filter(Game.variant == variant)
     games_together = func.count(GamePlayer.game_id).label("games_together")
     rows = (
         db.query(Player, games_together)

@@ -101,9 +101,9 @@ def test_search_players_limit_out_of_range_rejected(client):
 # GET /players/frequent: who the logged-in User has played the most games with
 # ---------------------------------------------------------------------------
 
-def _game_with(client, gm_headers, names, finish=True):
+def _game_with(client, gm_headers, names, finish=True, variant="mogspar"):
     """A game of the GM plus name-only Players `names`, started and, by default, finished."""
-    code = client.post("/games", headers=gm_headers).json()["code"]
+    code = client.post("/games", json={"variant": variant}, headers=gm_headers).json()["code"]
     for name in names:
         client.post(f"/games/{code}/gm-add", json={"username": name}, headers=gm_headers)
     client.post(f"/games/{code}/start", headers=gm_headers)
@@ -180,6 +180,25 @@ def test_frequent_players_at_most_8(client):
 def test_frequent_players_empty_without_games(client):
     alice = register_and_login(client, "alice", "alice@example.com")
     assert client.get("/players/frequent", headers=alice).json() == []
+
+
+def test_frequent_players_of_one_variant_count_only_its_games(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    _game_with(client, alice, ["carol", "dave"])
+    _game_with(client, alice, ["carol"])
+    _game_with(client, alice, ["erik"], variant="pirat_bridge")
+
+    def frequent(query=""):
+        return [(p["username"], p["games_together"]) for p in client.get(f"/players/frequent{query}", headers=alice).json()]
+
+    assert frequent("?variant=pirat_bridge") == [("erik", 1)]
+    assert frequent("?variant=mogspar") == [("carol", 2), ("dave", 1)]
+    assert frequent() == [("carol", 2), ("dave", 1), ("erik", 1)]
+
+
+def test_frequent_players_refuses_an_unknown_variant(client):
+    alice = register_and_login(client, "alice", "alice@example.com")
+    assert client.get("/players/frequent?variant=poker", headers=alice).status_code == 422
 
 
 def test_frequent_players_requires_auth(client):

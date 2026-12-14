@@ -122,7 +122,7 @@ export const api = {
   players: {
     search: (q = '') => request('GET', `/players?q=${encodeURIComponent(q)}`),
     // The players the logged-in user has finished the most games with, most first (8 at most)
-    frequent: () => request('GET', '/players/frequent'),
+    frequent: (variant) => request('GET', `/players/frequent${variant ? `?variant=${variant}` : ''}`),
     // Every player, A–Z
     everyone: () => request('GET', '/players?limit=500'),
   },

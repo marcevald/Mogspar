@@ -290,13 +290,21 @@ function LobbyView({ game, isGM, refresh, navigate }) {
   const [everyone, setEveryone] = useState(null)
   const [showEveryone, setShowEveryone] = useState(false)
 
-  // A failed load only hides the quick-add row: search still works
-  function loadQuickAdd() {
-    api.players.frequent().then(setFrequent).catch(() => {})
-    api.players.everyone().then(setEveryone).catch(() => {})
-  }
+  // A failed load only hides the quick-add row: search still works.
+  // "You often play with" counts games of this game's variant; with none yet, games of any variant.
+  useEffect(() => {
+    if (!isGM) return
+    let current = true
+    api.players.frequent(game.variant)
+      .then(list => list.length ? list : api.players.frequent())
+      .then(list => { if (current) setFrequent(list) })
+      .catch(() => {})
+    return () => { current = false }
+  }, [isGM, game.variant])
 
-  useEffect(() => { if (isGM) loadQuickAdd() }, [isGM])
+  useEffect(() => {
+    if (isGM) api.players.everyone().then(setEveryone).catch(() => {})
+  }, [isGM])
 
   useEffect(() => {
     if (!userSet) setCustomMax(absoluteMax)
@@ -338,7 +346,7 @@ function LobbyView({ game, isGM, refresh, navigate }) {
       setSearchResults([])
       await refresh()
       // A new name becomes a player, so "Everyone" changes
-      if (!everyone?.some(p => p.username === username)) loadQuickAdd()
+      if (!everyone?.some(p => p.username === username)) api.players.everyone().then(setEveryone).catch(() => {})
     } catch (e) {
       setErr(e.message)
     } finally {
