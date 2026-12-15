@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../api'
@@ -7,6 +7,8 @@ import StatsView from '../components/StatsView'
 import ChangeEmailForm from '../components/ChangeEmailForm'
 import ChangeUsernameForm from '../components/ChangeUsernameForm'
 import InstallCard from '../components/InstallCard'
+import PickGamePage from './PickGamePage'
+import { VARIANT_NAMES, otherVariant } from '../components/GameChoice'
 import BottomNav from '../components/BottomNav'
 import { IconCards, IconChart, IconUser, IconNext, IconPlus } from '../components/Icons'
 import usePolling from '../hooks/usePolling'
@@ -25,14 +27,49 @@ export default function HomePage() {
   const [tab, setTab] = useState('home')
   const [changingEmail, setChangingEmail] = useState(false)
   const [changingUsername, setChangingUsername] = useState(false)
-  // Without a connection the list stays loading (not "No games yet") until a poll gets through
+  // The account's current game: Home, New game and stats show only that one
+  const variant = user?.current_variant ?? null
+  const variantRef = useRef(variant)
+  variantRef.current = variant
+  const [switching, setSwitching] = useState(false)
+  const [switchErr, setSwitchErr] = useState('')
+  // Set by GamePage when opening a game of the other type switched the account to it
+  const [switchedTo, setSwitchedTo] = useState(() => sessionStorage.getItem('switchedTo'))
+
+  // Without a connection the list stays loading (not "No games yet") until a poll gets through.
+  // A list asked for before a switch is dropped, so it can't show the other game's games.
   function loadGames() {
-    api.games.list()
-      .then(g => { setGames(g); setLoading(false) })
-      .catch(e => { if (!e.unreachable) setLoading(false) })
+    const asked = variantRef.current
+    if (!asked) return
+    api.games.list(asked)
+      .then(g => { if (variantRef.current === asked) { setGames(g); setLoading(false) } })
+      .catch(e => { if (!e.unreachable && variantRef.current === asked) setLoading(false) })
   }
 
-  useEffect(loadGames, [])
+  useEffect(() => {
+    setGames([])
+    setLoading(true)
+    loadGames()
+  }, [variant])
+
+  function dismissSwitched() {
+    sessionStorage.removeItem('switchedTo')
+    setSwitchedTo(null)
+  }
+
+  async function switchGame() {
+    setSwitchErr('')
+    setSwitching(true)
+    try {
+      await api.auth.setCurrentVariant(otherVariant(variant))
+      dismissSwitched()
+      await refreshUser()
+    } catch (e) {
+      setSwitchErr(e.message)
+    } finally {
+      setSwitching(false)
+    }
+  }
 
   usePolling(() => {
     // While an email change waits for its link, also re-read `/auth/me`, so the new
@@ -48,12 +85,17 @@ export default function HomePage() {
 
   const initial = user?.username?.[0]?.toUpperCase() ?? '?'
 
+  if (!variant) return <PickGamePage />
+  const gameName = VARIANT_NAMES[variant]
+
   return (
     <div className="screen app">
       <header className="ahead">
-        <div>
-          <h1 className="atitle">♠ Møgspar</h1>
-          <div className="asub">Good {greeting()}, {user?.username}</div>
+        <div style={{ minWidth: 0 }}>
+          <h1 className="atitle">♠ {gameName}</h1>
+          <button type="button" className="txt-lnk" style={{ padding: 0, minHeight: 32 }} onClick={switchGame} disabled={switching}>
+            {switching ? 'Switching…' : `Switch to ${VARIANT_NAMES[otherVariant(variant)]}`}
+          </button>
         </div>
         <button type="button" className="av" aria-label="Your profile" onClick={() => setTab('profile')}>
           {initial}
@@ -61,6 +103,13 @@ export default function HomePage() {
       </header>
 
       <main className="cont">
+        {switchErr && <div className="alt altw" role="alert">{switchErr}</div>}
+        {switchedTo === variant && (
+          <div className="alt alti" role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 4 }}>
+            <span style={{ flex: 1 }}>Switched to {gameName}, the game you just opened.</span>
+            <button type="button" className="ibtn" style={{ color: 'inherit', width: 36, height: 36 }} aria-label="Dismiss" onClick={dismissSwitched}>✕</button>
+          </div>
+        )}
         {tab === 'home' && (
           <>
           <InstallCard />
@@ -106,7 +155,7 @@ export default function HomePage() {
           </>
         )}
 
-        {tab === 'stats' && <StatsView />}
+        {tab === 'stats' && <StatsView variant={variant} />}
 
         {tab === 'profile' && (
           <div className="card">
@@ -164,18 +213,31 @@ export default function HomePage() {
         )}
       </main>
 
-      {tab === 'home' && <StartOrJoin onOpen={open} onNew={() => navigate('/new')} />}
+      {tab === 'home' && <StartOrJoin variant={variant} onOpen={open} />}
 
       <BottomNav label="Main" items={NAV} active={tab} onChange={setTab} />
     </div>
   )
 }
 
-// The dock on Home: join a game by its code, or start a new one
-function StartOrJoin({ onOpen, onNew }) {
+// The dock on Home: join a game by its code, or start a new one of the current game
+function StartOrJoin({ variant, onOpen }) {
   const [code, setCode] = useState('')
   const [joining, setJoining] = useState(false)
+  const [creating, setCreating] = useState(false)
   const [err, setErr] = useState('')
+
+  async function handleNew() {
+    setErr('')
+    setCreating(true)
+    try {
+      const game = await api.games.create(variant)
+      onOpen(game.code)
+    } catch (e) {
+      setErr(e.message)
+      setCreating(false)
+    }
+  }
 
   async function handleJoin(e) {
     e.preventDefault()
@@ -215,9 +277,9 @@ function StartOrJoin({ onOpen, onNew }) {
         </button>
       </form>
       {err && <div className="dock-hint bad" role="alert">{err}</div>}
-      <button type="button" className="btnp" onClick={onNew}>
+      <button type="button" className="btnp" onClick={handleNew} disabled={creating}>
         <IconPlus />
-        New game
+        {creating ? 'Creating…' : `New ${VARIANT_NAMES[variant]} game`}
       </button>
     </section>
   )
@@ -231,7 +293,7 @@ function LiveGameCard({ game, onOpen }) {
         <span className="bdg bl"><span className="dot" />Live</span>
       </div>
       <div style={{ fontSize: 15, color: 'var(--text-secondary)', marginTop: 4 }}>
-        {game.players.length} player{game.players.length !== 1 ? 's' : ''} · {variantLabel(game)}
+        {game.players.length} player{game.players.length !== 1 ? 's' : ''}
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 }}>
         <span className="avs" aria-hidden="true">
@@ -257,7 +319,7 @@ function GameRow({ game, onOpen }) {
       <div style={{ flex: 1, minWidth: 0 }}>
         <div className="gccode">{game.code}</div>
         <div className="txt-s" style={{ marginTop: 2 }}>
-          {shortDate(game.created_at)} · {game.players.length} player{game.players.length !== 1 ? 's' : ''} · {variantLabel(game)}
+          {shortDate(game.created_at)} · {game.players.length} player{game.players.length !== 1 ? 's' : ''}
         </div>
       </div>
       {badge}
@@ -265,17 +327,6 @@ function GameRow({ game, onOpen }) {
   )
 }
 
-function variantLabel(game) {
-  return game.variant === 'pirat_bridge' ? 'Pirat Bridge' : 'Møgspar'
-}
-
 function shortDate(iso) {
   return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-}
-
-function greeting() {
-  const h = new Date().getHours()
-  if (h < 12) return 'morning'
-  if (h < 18) return 'afternoon'
-  return 'evening'
 }

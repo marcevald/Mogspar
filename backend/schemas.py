@@ -58,6 +58,7 @@ class UserResponse(BaseModel):
     is_admin: bool = False
     pending_email: str | None = None   # a new address waiting for its verify link to be opened
     verify_link_sent: bool = False     # a verify link that still works is out
+    current_variant: GameVariant | None = None  # the game the app shows; None until picked
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -200,6 +201,10 @@ class DealerRequest(BaseModel):
 
 class MaxCardsRequest(BaseModel):
     max_cards: int | None  # None clears the override and restores the default
+
+
+class SetCurrentVariantRequest(BaseModel):
+    variant: GameVariant
 
 
 class SetVariantRequest(BaseModel):

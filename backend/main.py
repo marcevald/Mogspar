@@ -33,6 +33,7 @@ _MIGRATIONS = [
     "ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0",
     "ALTER TABLE users ADD COLUMN last_seen_at DATETIME",
     "ALTER TABLE games ADD COLUMN started_at DATETIME",
+    "ALTER TABLE users ADD COLUMN current_variant VARCHAR(12)",
 ]
 
 

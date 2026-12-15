@@ -24,6 +24,7 @@ from schemas import (
     ForgotPasswordRequest,
     LinkSent,
     ResetPasswordRequest,
+    SetCurrentVariantRequest,
     Token,
     UserCreate,
     UserResponse,
@@ -207,6 +208,15 @@ def change_username(body: ChangeUsernameRequest, current_user: User = Depends(ge
         player.username = body.username
     db.commit()
     return Token(access_token=create_access_token({"sub": current_user.username}))
+
+
+@router.post("/current-variant", response_model=UserResponse)
+def set_current_variant(body: SetCurrentVariantRequest, current_user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    """Pick the game the app shows the logged-in User: their games, new games and stats."""
+    current_user.current_variant = body.variant
+    db.commit()
+    return me(current_user, db)
 
 
 @router.post("/verify-email", response_model=EmailVerified)

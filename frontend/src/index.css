@@ -767,7 +767,7 @@
     cursor: pointer;
   }
   .lcard:disabled { opacity: .6; cursor: default; }
-  /* New game: one card per variant, its rounds drawn as bars */
+  /* The game picker: one card per variant, its rounds drawn as bars */
   .vchoice-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .vchoice-name { font-family: 'Lora', serif; font-size: 24px; font-weight: 600; }
   .vchoice-strip { height: 28px; margin: 14px 0 12px; padding: 0; }

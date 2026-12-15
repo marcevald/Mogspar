@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { api } from '../api'
 import Spinner from './Spinner'
+import { VARIANT_NAMES } from './GameChoice'
 
 function formatCompact(n) {
   const abs = Math.abs(n)
@@ -41,9 +42,9 @@ function SkillExplainer() {
   )
 }
 
-export default function StatsView() {
+// Everything here counts only games of `variant`, the account's current game
+export default function StatsView({ variant }) {
   const [tab, setTab] = useState('leaderboard')
-  const [variant, setVariant] = useState(null) // null = all variants
 
   return (
     <>
@@ -51,11 +52,7 @@ export default function StatsView() {
         <button className={`tab ${tab === 'leaderboard' ? 'on' : ''}`} onClick={() => setTab('leaderboard')}>Leaderboard</button>
         <button className={`tab ${tab === 'me' ? 'on' : ''}`} onClick={() => setTab('me')}>My stats</button>
       </div>
-      <div className="tabs" style={{ marginBottom: 12 }}>
-        <button className={`tab ${variant === null ? 'on' : ''}`} onClick={() => setVariant(null)}>All</button>
-        <button className={`tab ${variant === 'mogspar' ? 'on' : ''}`} onClick={() => setVariant('mogspar')}>Møgspar</button>
-        <button className={`tab ${variant === 'pirat_bridge' ? 'on' : ''}`} onClick={() => setVariant('pirat_bridge')}>Pirat Bridge</button>
-      </div>
+      <p className="txt-s" style={{ marginBottom: 12 }}>Only {VARIANT_NAMES[variant]} games count here.</p>
       {tab === 'leaderboard' ? <ScopedLeaderboard variant={variant} /> : <MyStats variant={variant} />}
     </>
   )

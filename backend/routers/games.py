@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 import clock
 from auth import get_current_user
 from database import get_db
-from models import Game, GamePlayer, GameStatus, Player, User
+from models import Game, GamePlayer, GameStatus, GameVariant, Player, User
 from schemas import (
     CreateGameRequest,
     DealerRequest,
@@ -47,20 +47,19 @@ def _find_or_create_player(db: Session, user: User) -> Player:
 
 @router.get("", response_model=list[GameResponse])
 def list_games(
+    variant: GameVariant | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return all games the current user is a player in, newest first."""
+    """Return the games the current user is a player in, newest first; with `variant`, only that game."""
     player = db.query(Player).filter(Player.user_id == current_user.id).first()
     if not player:
         return []
     game_ids = [gp.game_id for gp in player.game_players]
-    games = (
-        db.query(Game)
-        .filter(Game.id.in_(game_ids))
-        .order_by(Game.created_at.desc())
-        .all()
-    )
+    q = db.query(Game).filter(Game.id.in_(game_ids))
+    if variant is not None:
+        q = q.filter(Game.variant == variant)
+    games = q.order_by(Game.created_at.desc()).all()
     return [GameResponse.from_game(g) for g in games]
 
 
@@ -319,6 +318,8 @@ def set_variant(
         raise HTTPException(status_code=400, detail="Cannot change variant after the game has started")
 
     game.variant = body.variant
+    # The GM is setting up a game of this type: the app follows it
+    current_user.current_variant = body.variant
     db.commit()
     db.refresh(game)
     return GameResponse.from_game(game)

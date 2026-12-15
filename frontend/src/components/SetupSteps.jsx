@@ -1,6 +1,6 @@
-// Where the game master is in setting up a game: 1 Game (NewGamePage), 2 Players and
-// 3 Cards (the lobby). Shown at the top of the dock, so it sits at the bottom of the screen.
-export const SETUP_STEPS = ['Game', 'Players', 'Cards']
+// Where the game master is in setting up a game in the lobby: 1 Players, 2 Cards. The game
+// itself is the account's current game. Shown at the top of the dock, at the bottom of the screen.
+export const SETUP_STEPS = ['Players', 'Cards']
 
 export default function SetupSteps({ at }) {
   return (

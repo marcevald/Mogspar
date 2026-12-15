@@ -3,7 +3,6 @@ import { useAuth } from './context/AuthContext'
 import AuthPage from './pages/AuthPage'
 import HomePage from './pages/HomePage'
 import GamePage from './pages/GamePage'
-import NewGamePage from './pages/NewGamePage'
 import VerifyEmailPage from './pages/VerifyEmailPage'
 import CheckEmailPage from './pages/CheckEmailPage'
 import ResetPasswordPage from './pages/ResetPasswordPage'
@@ -64,7 +63,6 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/" element={<RequireAuth><HomePage /></RequireAuth>} />
-        <Route path="/new" element={<RequireAuth><NewGamePage /></RequireAuth>} />
         <Route path="/game/:code" element={<RequireAuth><GamePage /></RequireAuth>} />
         {/* Admins only: AdminPage sends anyone else home, and the API refuses them */}
         <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />

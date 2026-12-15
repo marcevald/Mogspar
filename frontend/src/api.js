@@ -95,13 +95,15 @@ export const api = {
     resendVerification: () => request('POST', '/auth/resend-verification'),
     changeEmail: (email) => request('POST', '/auth/change-email', { email }),
     changeUsername: (username) => request('POST', '/auth/change-username', { username }),
+    // The game the app shows (Home, New game, stats): 'mogspar' or 'pirat_bridge'
+    setCurrentVariant: (variant) => request('POST', '/auth/current-variant', { variant }),
     forgotPassword: (identifier) => request('POST', '/auth/forgot-password', { identifier }, false),
     resetPassword: (token, new_password) =>
       request('POST', '/auth/reset-password', { token, new_password }, false),
   },
 
   games: {
-    list: () => request('GET', '/games'),
+    list: (variant) => request('GET', `/games${variant ? `?variant=${variant}` : ''}`),
     create: (variant) => request('POST', '/games', { variant }),
     get: (code) => request('GET', `/games/${code}`),
     join: (code) => request('POST', `/games/${code}/join`),

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { api } from '../api'
@@ -61,7 +61,7 @@ const NAV = [
 
 export default function GamePage() {
   const { code } = useParams()
-  const { user } = useAuth()
+  const { user, refreshUser } = useAuth()
   const navigate = useNavigate()
 
   const [game, setGame] = useState(null)
@@ -74,6 +74,23 @@ export default function GamePage() {
   // here, not in RoundTab, so a look at the Scores tab doesn't send them back
   const [enteringRound, setEnteringRound] = useState(null)
   const unreachable = useUnreachable()
+
+  // Opening a game you have a seat in, of the other type (a link, a join by code), switches the
+  // account to that game, so Home matches it; Home then says so. Once per game: the GM's switch
+  // in the lobby moves them on the server. An admin looking at a game without a seat stays put.
+  const followedRef = useRef(null)
+  useEffect(() => {
+    if (!game || !user || followedRef.current === game.code) return
+    followedRef.current = game.code
+    const seated = game.players.some(p => p.username === user.username)
+    if (!seated || game.variant === user.current_variant) return
+    api.auth.setCurrentVariant(game.variant)
+      .then(() => {
+        sessionStorage.setItem('switchedTo', game.variant)
+        return refreshUser()
+      })
+      .catch(() => {})
+  }, [game, user, refreshUser])
 
   const refresh = useCallback(async () => {
     try {
@@ -267,6 +284,7 @@ function GameHeader({ game, activeRound, scoreboard, navigate }) {
 // ---------------------------------------------------------------------------
 
 function LobbyView({ game, isGM, refresh, navigate }) {
+  const { refreshUser } = useAuth()
   const [order, setOrder] = useState(() =>
     [...game.players].sort((a, b) => a.seat_index - b.seat_index).map(p => p.username)
   )
@@ -367,13 +385,14 @@ function LobbyView({ game, isGM, refresh, navigate }) {
     }
   }
 
-  // Chosen on the New game screen; switching here saves at once, so every player sees it
+  // The GM's current game when the game was made; switching here saves at once, so every player sees it
   async function handleSwitchVariant() {
     setErr('')
     setSwitching(true)
     try {
       await api.games.setVariant(game.code, variant === 'pirat_bridge' ? 'mogspar' : 'pirat_bridge')
-      await refresh()
+      // The server moved the GM's current game with it
+      await Promise.all([refresh(), refreshUser().catch(() => {})])
     } catch (e) {
       setErr(e.message)
     } finally {
@@ -398,8 +417,8 @@ function LobbyView({ game, isGM, refresh, navigate }) {
     }
   }
 
-  // The game master sets up in steps (1, the game, was the New game screen); everyone
-  // else just sees the code and who has joined
+  // The game master sets up in steps: 2 players, 3 cards (shown as steps 1 and 2 of 2; the
+  // game itself is the account's current game). Everyone else just sees the code and who has joined
   const [step, setStep] = useState(2)
   const enoughPlayers = game.players.length >= 2
 
@@ -459,7 +478,7 @@ function LobbyView({ game, isGM, refresh, navigate }) {
       </div>
 
       <Dock label="Start the game" last>
-        <SetupSteps at={3} />
+        <SetupSteps at={2} />
         {err && <div className="dock-hint bad" role="alert">{err}</div>}
         <div className="dock-row">
           <button type="button" className="btns" onClick={() => goTo(2)} disabled={starting}>Back</button>
@@ -622,7 +641,7 @@ function LobbyView({ game, isGM, refresh, navigate }) {
       <Dock label={isGM ? 'Set up the game' : 'Waiting to start'} last>
         {isGM ? (
           <>
-            <SetupSteps at={2} />
+            <SetupSteps at={1} />
             <div className={`dock-hint ${err ? 'bad' : ''}`} role={err ? 'alert' : undefined}>
               {err || (!enoughPlayers
                 ? 'Add at least 2 players'
